@@ -33,6 +33,7 @@ import updater
 import version
 import profiles
 import profile_transfer
+import providers
 from integrations import _discord_admin_settings as das
 from i18n import tr
 
@@ -299,14 +300,21 @@ class ControlPanel(tk.Tk):
             value=env.get("OLLAMA_HOST", "http://localhost:11434")
         )
         i18n.set_lang(env.get("UI_LANG") or i18n.detect_lang())
-        # Ollama Cloud (https://ollama.com) — local or cloud, plus an API key
-        _mode = env.get("OLLAMA_MODE", "").lower()
-        if _mode not in ("local", "cloud"):
-            _mode = "cloud" if (env.get("OLLAMA_API_KEY") or env.get("OLLAMA_API_KEYS")) else "local"
+        # Ollama Cloud (https://ollama.com) — local or cloud, plus an API key.
+        # AGENT_PROVIDER=nim → NVIDIA NIM (build.nvidia.com), the third radio option.
+        if providers.is_nim_provider(env.get("AGENT_PROVIDER", "")):
+            _mode = "nim"
+        else:
+            _mode = env.get("OLLAMA_MODE", "").lower()
+            if _mode not in ("local", "cloud"):
+                _mode = "cloud" if (env.get("OLLAMA_API_KEY") or env.get("OLLAMA_API_KEYS")) else "local"
         self.ollama_mode_var = tk.StringVar(value=_mode)
-        from providers import collect_api_keys
-        self.api_keys = collect_api_keys(env)           # priority order: first = primary
-        self.ollama_key_var = tk.StringVar(value="")    # the "add a key" entry box
+        self.api_keys = providers.collect_api_keys(env)   # priority order: first = primary
+        self.ollama_key_var = tk.StringVar(value="")      # the "add a key" entry box
+        # NVIDIA NIM keys — same pool UX as the Ollama one (primary first, then fallbacks)
+        self.nim_keys = providers.collect_nim_api_keys(env)
+        self.nim_key_var = tk.StringVar(value="")         # the NIM "add a key" entry box
+        self.nim_host_var = tk.StringVar(value=env.get("NVIDIA_NIM_HOST", ""))
         # Stoat
         self.stoat_token_var    = tk.StringVar(value=env.get("STOAT_BOT_TOKEN", ""))
         self.stoat_channels_var = tk.StringVar(value=env.get("STOAT_ALLOWED_CHANNEL_IDS", ""))
@@ -582,7 +590,8 @@ class ControlPanel(tk.Tk):
         self.mode_var.set(p.discord_bot_mode)
         self.wake_var.set(p.discord_wake_word)
         self.model_var.set(p.agent_model)
-        self.ollama_mode_var.set(p.ollama_mode)
+        self.ollama_mode_var.set("nim" if (p.agent_provider or "").lower() in ("nim", "nvidia", "nvidia_nim")
+                                 else p.ollama_mode)
         self.ollama_host_var.set(p.ollama_host)
         # "default" keeps the original workspace/ folder (see BotProfile.to_env_dict / start_instance)
         self.workdir_var.set(p.agent_workdir or (
@@ -598,8 +607,13 @@ class ControlPanel(tk.Tk):
         self.stoat_wake_var.set(p.stoat_wake_word)
         keys = ([p.api_key] if p.api_key else []) + list(p.api_keys)
         self.api_keys = list(dict.fromkeys(k for k in keys if k))
+        nim_keys = ([p.nim_api_key] if p.nim_api_key else []) + list(p.nim_api_keys)
+        self.nim_keys = list(dict.fromkeys(k for k in nim_keys if k))
+        self.nim_host_var.set(p.nim_host or "")
         if hasattr(self, "keys_list"):
             self._refresh_keys_list()
+        if hasattr(self, "nim_keys_list"):
+            self._refresh_nim_keys_list()
         self._on_ollama_mode_change()
         if hasattr(self, "prompt_text"):
             self._load_personalization(p)
@@ -1182,10 +1196,12 @@ class ControlPanel(tk.Tk):
         tk.Label(f, text="Ollama source", bg=C["bg"], fg=C["text"],
                   font=("sans-serif", 10, "bold")).pack(anchor="w", pady=(10, 0))
         label("Local = an Ollama server on this machine. Ollama Cloud = run big models on "
-              "ollama.com with an API key (no GPU needed).")
+              "ollama.com with an API key (no GPU needed). NVIDIA NIM = NVIDIA's hosted "
+              "models with an API key from build.nvidia.com.")
         src_row = tk.Frame(f, bg=C["bg"])
         src_row.pack(anchor="w")
-        for val, txt in [("local", "Local Ollama"), ("cloud", "Ollama Cloud (API key)")]:
+        for val, txt in [("local", "Local Ollama"), ("cloud", "Ollama Cloud (API key)"),
+                         ("nim", "NVIDIA NIM (API key)")]:
             tk.Radiobutton(src_row, text=txt, variable=self.ollama_mode_var, value=val,
                             bg=C["bg"], fg=C["text"], selectcolor=C["panel"],
                             activebackground=C["bg"], font=("monospace", 9),
@@ -1224,6 +1240,56 @@ class ControlPanel(tk.Tk):
         tk.Button(add_row, text="Add key", command=self._add_key, bg=C["panel2"], fg=C["text"],
                    relief="flat", padx=10, pady=2, cursor="hand2").pack(side="left", padx=8)
         self._refresh_keys_list()
+
+        # NVIDIA NIM section (shown when the NVIDIA NIM radio is selected)
+        self.nim_holder = tk.Frame(f, bg=C["bg"])        # fixed slot; frame inside is shown/hidden
+        self.nim_holder.pack(anchor="w")
+        self.nim_frame = tk.Frame(self.nim_holder, bg=C["bg"])
+        tk.Label(self.nim_frame, text="NVIDIA NIM API keys", bg=C["bg"], fg=C["text"],
+                  font=("sans-serif", 10, "bold")).pack(anchor="w", pady=(8, 0))
+        tk.Label(self.nim_frame, bg=C["bg"], fg=C["subtext"], font=("monospace", 9),
+                  justify="left", wraplength=680,
+                  text="Add one or more keys from https://build.nvidia.com (they start with "
+                       "'nvapi-'). They're used in order: if one hits a usage limit or is "
+                       "rejected, the next one takes over automatically. Use ▲ ▼ to choose "
+                       "which is the primary.").pack(anchor="w", pady=(2, 4))
+        nim_keys_row = tk.Frame(self.nim_frame, bg=C["bg"])
+        nim_keys_row.pack(anchor="w")
+        self.nim_keys_list = tk.Listbox(nim_keys_row, height=4, width=42, activestyle="none",
+                                        bg=C["panel"], fg=C["text"], selectbackground=C["panel2"],
+                                        selectforeground=C["text"], highlightthickness=0,
+                                        relief="flat", font=("monospace", 10), exportselection=False)
+        self.nim_keys_list.pack(side="left")
+        nim_key_btns = tk.Frame(nim_keys_row, bg=C["bg"])
+        nim_key_btns.pack(side="left", padx=8, anchor="n")
+        for txt, cmd in [("▲", lambda: self._move_nim_key(-1)),
+                         ("▼", lambda: self._move_nim_key(1)),
+                         ("Remove", self._remove_nim_key)]:
+            tk.Button(nim_key_btns, text=txt, command=cmd, bg=C["panel2"], fg=C["text"],
+                      relief="flat", padx=8, pady=1, cursor="hand2").pack(fill="x", pady=1)
+        nim_add_row = tk.Frame(self.nim_frame, bg=C["bg"])
+        nim_add_row.pack(anchor="w", pady=(6, 4))
+        nim_key_entry = tk.Entry(nim_add_row, textvariable=self.nim_key_var, show="•", width=44,
+                                 bg=C["panel"], fg=C["text"], insertbackground=C["text"],
+                                 relief="flat")
+        nim_key_entry.pack(side="left")
+        nim_key_entry.bind("<Return>", lambda e: self._add_nim_key())
+        tk.Button(nim_add_row, text="Add key", command=self._add_nim_key, bg=C["panel2"],
+                  fg=C["text"], relief="flat", padx=10, pady=2, cursor="hand2").pack(
+            side="left", padx=8)
+        self._refresh_nim_keys_list()
+        nim_host_row = tk.Frame(self.nim_frame, bg=C["bg"])
+        nim_host_row.pack(anchor="w", pady=(0, 2))
+        tk.Label(nim_host_row, text="Endpoint", bg=C["bg"], fg=C["text"],
+                  font=("sans-serif", 9)).pack(side="left")
+        tk.Entry(nim_host_row, textvariable=self.nim_host_var, width=44,
+                 bg=C["panel"], fg=C["text"], insertbackground=C["text"], relief="flat").pack(
+            side="left", padx=(8, 0))
+        tk.Label(self.nim_frame, bg=C["bg"], fg=C["subtext"], font=("monospace", 9),
+                 justify="left", wraplength=680,
+                 text="Default: NVIDIA's hosted API (integrate.api.nvidia.com/v1). Point this "
+                      "at your own NIM container (e.g. http://localhost:8000/v1) to keep "
+                      "calls on this machine.").pack(anchor="w", pady=(2, 4))
 
         tk.Label(f, text="Model", bg=C["bg"], fg=C["text"],
                   font=("sans-serif", 10, "bold")).pack(anchor="w", pady=(10, 0))
@@ -1491,11 +1557,19 @@ class ControlPanel(tk.Tk):
             messagebox.showerror(tr("Missing channel"), tr("Enter at least one Discord channel ID first."))
             return
         cloud = self.ollama_mode_var.get() == "cloud"
+        nim = self.ollama_mode_var.get() == "nim"
         if cloud:
             self._add_key()          # don't lose a key that was typed but not added yet
+        if nim:
+            self._add_nim_key()
         if cloud and not self.api_keys:
             messagebox.showerror(tr("Missing API key"),
                                  tr("Add your Ollama API key (https://ollama.com/settings/keys), "
+                                    "or switch to Local Ollama."))
+            return
+        if nim and not self.nim_keys:
+            messagebox.showerror(tr("Missing API key"),
+                                 tr("Add your NVIDIA NIM API key (https://build.nvidia.com), "
                                     "or switch to Local Ollama."))
             return
 
@@ -1562,11 +1636,10 @@ class ControlPanel(tk.Tk):
 
         # Start from the existing .env so hand-added keys (e.g. ANTHROPIC_API_KEY) survive
         env = load_env()
-        from providers import is_nim_provider
-        keep_nim = is_nim_provider(env.get("AGENT_PROVIDER", ""))   # hand-set in .env; the GUI has no switch for it
         for k in ("DISCORD_BOT_TOKEN", "ALLOWED_CHANNEL_IDS", "STOAT_BOT_TOKEN",
                   "STOAT_ALLOWED_CHANNEL_IDS", "STOAT_BOT_MODE", "STOAT_WAKE_WORD",
-                  "OLLAMA_API_KEY", "OLLAMA_API_KEYS"):
+                  "OLLAMA_API_KEY", "OLLAMA_API_KEYS",
+                  "NVIDIA_NIM_API_KEY", "NVIDIA_NIM_API_KEYS", "NVIDIA_NIM_HOST"):
             env.pop(k, None)
         env.update({
             "DISCORD_BOT_TOKEN": self.token_var.get().strip(),
@@ -1574,8 +1647,10 @@ class ControlPanel(tk.Tk):
             "BOT_MODE": self.mode_var.get(),
             "WAKE_WORD": self.wake_var.get().strip() or "hey claw",
             "AGENT_NAME": " ".join(self.agent_name_var.get().split()),
-            "AGENT_PROVIDER": (env.get("AGENT_PROVIDER", "").strip() if keep_nim else "ollama"),
-            "AGENT_MODEL": self.model_var.get().strip() or ("gpt-oss:120b" if cloud else "llama3.2"),
+            "AGENT_PROVIDER": "nim" if nim else "ollama",
+            "AGENT_MODEL": self.model_var.get().strip()
+                           or (providers.NIM_DEFAULT_MODEL if nim else
+                               ("gpt-oss:120b" if cloud else "llama3.2")),
             "OLLAMA_MODE": "cloud" if cloud else "local",
             "OLLAMA_HOST": ("https://ollama.com" if cloud
                             else self.ollama_host_var.get().strip() or "http://localhost:11434"),
@@ -1588,6 +1663,12 @@ class ControlPanel(tk.Tk):
             env["OLLAMA_API_KEY"] = self.api_keys[0]                     # primary
             if len(self.api_keys) > 1:
                 env["OLLAMA_API_KEYS"] = ",".join(self.api_keys[1:])     # fallbacks, in order
+        if nim:
+            env["NVIDIA_NIM_API_KEY"] = self.nim_keys[0]                 # primary
+            if len(self.nim_keys) > 1:
+                env["NVIDIA_NIM_API_KEYS"] = ",".join(self.nim_keys[1:])  # fallbacks, in order
+            if self.nim_host_var.get().strip():
+                env["NVIDIA_NIM_HOST"] = self.nim_host_var.get().strip()
         if has_stoat:
             env["STOAT_BOT_TOKEN"]            = self.stoat_token_var.get().strip()
             env["STOAT_ALLOWED_CHANNEL_IDS"]  = "" if self.stoat_channels_all_var.get() else self.stoat_channels_var.get().strip()
@@ -1609,6 +1690,7 @@ class ControlPanel(tk.Tk):
         fallback = (os.path.join(APP_DIR, "workspace") if p.id == "default"
                     else os.path.join(APP_DIR, "workspace", "profiles", p.id))
         keys = list(self.api_keys)            # kept even in local mode, like the profile had them
+        nim = self.ollama_mode_var.get() == "nim"
         data = p.to_dict()
         data.update({
             "discord_enabled": has_discord,
@@ -1621,12 +1703,18 @@ class ControlPanel(tk.Tk):
             "stoat_channels": "" if self.stoat_channels_all_var.get() else self.stoat_channels_var.get().strip(),
             "stoat_bot_mode": self.stoat_mode_var.get(),
             "stoat_wake_word": self.stoat_wake_var.get().strip() or "hey claw",
-            "agent_model": self.model_var.get().strip() or ("gpt-oss:120b" if cloud else "llama3.2"),
+            "agent_model": self.model_var.get().strip()
+                           or (providers.NIM_DEFAULT_MODEL if nim else
+                               ("gpt-oss:120b" if cloud else "llama3.2")),
             "ollama_mode": "cloud" if cloud else "local",
             "ollama_host": ("https://ollama.com" if cloud
                             else self.ollama_host_var.get().strip() or "http://localhost:11434"),
             "api_key": keys[0] if keys else "",
             "api_keys": keys[1:],
+            "agent_provider": "nim" if nim else "ollama",
+            "nim_api_key": self.nim_keys[0] if (nim and self.nim_keys) else "",
+            "nim_api_keys": self.nim_keys[1:] if nim else [],
+            "nim_host": self.nim_host_var.get().strip() if nim else "",
             "agent_account_mode": mode,
             # the profile's own default folder is stored as "" so it keeps following it
             "agent_workdir": "" if os.path.normpath(workdir) == os.path.normpath(fallback) else workdir,
@@ -1645,10 +1733,15 @@ class ControlPanel(tk.Tk):
         self.after(5000, lambda: self.setup_status.config(text=""))
 
     def _on_ollama_mode_change(self):
-        if self.ollama_mode_var.get() == "cloud":
+        mode = self.ollama_mode_var.get()
+        if mode == "cloud":
             self.cloud_frame.pack(anchor="w")
         else:
             self.cloud_frame.pack_forget()
+        if mode == "nim":
+            self.nim_frame.pack(anchor="w")
+        else:
+            self.nim_frame.pack_forget()
         if hasattr(self, "ollama_status_lbl"):
             self._refresh_ollama_status()
 
@@ -1687,11 +1780,45 @@ class ControlPanel(tk.Tk):
             self.api_keys[i], self.api_keys[j] = self.api_keys[j], self.api_keys[i]
             self._refresh_keys_list(select=j)
 
+    # ── NVIDIA NIM key list (same pool UX as the Ollama one) ────────────────
+
+    def _refresh_nim_keys_list(self, select: "int | None" = None):
+        self.nim_keys_list.delete(0, "end")
+        for i, k in enumerate(self.nim_keys):
+            role = tr("primary") if i == 0 else tr("fallback")
+            self.nim_keys_list.insert("end", f"#{i + 1}  …{k[-4:]}   ({role})")
+        if select is not None and 0 <= select < len(self.nim_keys):
+            self.nim_keys_list.selection_set(select)
+
+    def _add_nim_key(self):
+        key = self.nim_key_var.get().strip()
+        if not key or any(c.isspace() for c in key):
+            self.nim_key_var.set("")
+            return
+        if key not in self.nim_keys:
+            self.nim_keys.append(key)
+        self.nim_key_var.set("")
+        self._refresh_nim_keys_list(select=self.nim_keys.index(key))
+
+    def _remove_nim_key(self):
+        sel = self.nim_keys_list.curselection()
+        if sel:
+            del self.nim_keys[sel[0]]
+            self._refresh_nim_keys_list(select=min(sel[0], len(self.nim_keys) - 1))
+
+    def _move_nim_key(self, delta: int):
+        sel = self.nim_keys_list.curselection()
+        if not sel:
+            return
+        i, j = sel[0], sel[0] + delta
+        if 0 <= j < len(self.nim_keys):
+            self.nim_keys[i], self.nim_keys[j] = self.nim_keys[j], self.nim_keys[i]
+            self._refresh_nim_keys_list(select=j)
+
     def _fetch_models(self):
-        """List the model IDs the chosen backend offers — Ollama (local or cloud), or
-        NVIDIA NIM when AGENT_PROVIDER=nim is set in .env."""
-        import providers as _providers
-        if _providers.is_nim_provider(load_env().get("AGENT_PROVIDER", "")):
+        """List the model IDs the chosen backend offers — Ollama (local or cloud) or NVIDIA NIM."""
+        if self.ollama_mode_var.get() == "nim":
+            self._add_nim_key()       # don't lose a key that was typed but not added yet
             self._fetch_nim_models()
             return
         from providers import list_ollama_models, OLLAMA_CLOUD_HOST
@@ -1707,60 +1834,62 @@ class ControlPanel(tk.Tk):
             return
         self.model_fetch_lbl.config(text=tr("fetching…"), fg=C["yellow"])
 
-        def worker():
-            names, err = None, None
+        def worker(out):
+            err = None
             for key in keys:                      # first key that works wins
                 try:
-                    names = list_ollama_models(host, key)
-                    break
+                    out.put((list_ollama_models(host, key), None))
+                    return
                 except RuntimeError as e:
                     err = e
-            if names is None:
-                self.after(0, lambda: self.model_fetch_lbl.config(text=f"{err}", fg=C["red"]))
-                return
+            out.put((None, err))
 
-            def done():
-                self.model_combo["values"] = names
-                self.model_fetch_lbl.config(
-                    text=tr("✓ {n} model(s) — open the dropdown to choose", n=len(names)), fg=C["green"])
-                if names and self.model_var.get().strip() not in names:
-                    self.model_combo.set(names[0])
-            self.after(0, done)
+        self._run_model_fetch(worker)
 
-        threading.Thread(target=worker, daemon=True).start()
+    def _run_model_fetch(self, worker_body):
+        """Run a model-list fetch on a background thread; the result travels via a
+        queue and is applied on the UI thread (workers never touch Tk)."""
+        out: queue.Queue = queue.Queue()
+        self.after(60, lambda: self._wait_model_fetch(out))
+        threading.Thread(target=worker_body, args=(out,), daemon=True).start()
+
+    def _wait_model_fetch(self, out: "queue.Queue"):
+        try:
+            names, err = out.get_nowait()
+        except queue.Empty:
+            self.after(60, lambda: self._wait_model_fetch(out))
+            return
+        if names is None:
+            self.model_fetch_lbl.config(text=f"{err}", fg=C["red"])
+            return
+        self.model_combo["values"] = names
+        self.model_fetch_lbl.config(
+            text=tr("✓ {n} model(s) — open the dropdown to choose", n=len(names)), fg=C["green"])
+        if names and self.model_var.get().strip() not in names:
+            self.model_combo.set(names[0])
 
     def _fetch_nim_models(self):
         """List the NVIDIA NIM model IDs the configured key(s) can use."""
-        import providers as _providers
-        keys = _providers.collect_nim_api_keys()
+        keys = list(self.nim_keys)
         if not keys:
             messagebox.showinfo(
                 tr("API key needed"),
-                tr("Set NVIDIA_NIM_API_KEY in .env first — get a free key at https://build.nvidia.com"))
+                tr("Add your NVIDIA NIM API key first (https://build.nvidia.com)."))
             return
+        host = self.nim_host_var.get().strip().rstrip("/") or providers.NIM_HOST
         self.model_fetch_lbl.config(text=tr("fetching…"), fg=C["yellow"])
 
-        def worker():
-            names, err = None, None
+        def worker(out):
+            err = None
             for key in keys:                      # first key that works wins
                 try:
-                    names = _providers.list_nim_models(key, _providers.nim_settings()["host"])
-                    break
+                    out.put((providers.list_nim_models(key, host), None))
+                    return
                 except RuntimeError as e:
                     err = e
-            if names is None:
-                self.after(0, lambda: self.model_fetch_lbl.config(text=f"{err}", fg=C["red"]))
-                return
+            out.put((None, err))
 
-            def done():
-                self.model_combo["values"] = names
-                self.model_fetch_lbl.config(
-                    text=tr("✓ {n} model(s) — open the dropdown to choose", n=len(names)), fg=C["green"])
-                if names and self.model_var.get().strip() not in names:
-                    self.model_combo.set(names[0])
-            self.after(0, done)
-
-        threading.Thread(target=worker, daemon=True).start()
+        self._run_model_fetch(worker)
 
     # ── tab: personalization ─────────────────────────────────────────────────
 
@@ -2032,6 +2161,11 @@ class ControlPanel(tk.Tk):
         self._switch_to_logs_hint()
 
     def _refresh_ollama_status(self):
+        if self.ollama_mode_var.get() == "nim":
+            self.ollama_status_lbl.config(
+                text=tr("NVIDIA NIM mode — no local Ollama needed (uses your API key)"),
+                fg=C["green"])
+            return
         if self.ollama_mode_var.get() == "cloud":
             self.ollama_status_lbl.config(
                 text=tr("Ollama Cloud mode — no local Ollama needed (uses your API key)"),

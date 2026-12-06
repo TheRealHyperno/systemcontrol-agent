@@ -140,6 +140,7 @@ class BotProfile:
     anthropic_api_key: str = ""
     nim_api_key: str = ""                                   # NVIDIA NIM (build.nvidia.com)
     nim_api_keys: List[str] = field(default_factory=list)   # extra fallback keys
+    nim_host: str = ""                                      # "" = NVIDIA's hosted API
 
     # Workspace & Account Execution Isolation
     agent_account_mode: str = "home_agent"  # home_agent, separate_user, custom
@@ -267,6 +268,8 @@ class BotProfile:
             env["NVIDIA_NIM_API_KEY"] = self.nim_api_key
         if self.nim_api_keys:
             env["NVIDIA_NIM_API_KEYS"] = ",".join(self.nim_api_keys)
+        if self.nim_host:
+            env["NVIDIA_NIM_HOST"] = self.nim_host
 
         # Subagent model
         if self.subagent_model:
@@ -502,6 +505,7 @@ class ProfileManager:
             nim_api_key=env_vars.get("NVIDIA_NIM_API_KEY", ""),
             nim_api_keys=[k for k in env_vars.get("NVIDIA_NIM_API_KEYS", "").replace(" ", ",").split(",")
                           if k],
+            nim_host=env_vars.get("NVIDIA_NIM_HOST", ""),
             agent_account_mode=env_vars.get("AGENT_ACCOUNT_MODE", "home_agent"),
             agent_workdir=env_vars.get("AGENT_WORKDIR", ""),
             agent_run_as_user=env_vars.get("AGENT_RUN_AS_USER", ""),

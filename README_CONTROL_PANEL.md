@@ -190,8 +190,10 @@ a provider's limits or terms.
 
 ## NVIDIA NIM (no local Ollama needed)
 
-Prefer NVIDIA's hosted models? Grab a free API key at https://build.nvidia.com
-(it starts with `nvapi-`) and set it by hand in `.env`:
+Prefer NVIDIA's hosted models? In the Setup tab pick **NVIDIA NIM (API key)** and add
+a key from https://build.nvidia.com (it starts with `nvapi-`) — same add / ▲ ▼ / Remove
+key list as Ollama Cloud. Click **Fetch available models** to list the exact model IDs
+your key can use, pick one and Save. Or set it by hand in `.env`:
 
 ```
 AGENT_PROVIDER=nim
@@ -200,16 +202,16 @@ AGENT_MODEL=meta/llama-3.3-70b-instruct
 ```
 
 Model IDs look like `meta/llama-3.3-70b-instruct` or `qwen/qwen2.5-coder-32b-instruct`
-and the model must support tool calling. Click **Fetch available models** in the Setup
-tab (the panel notices `AGENT_PROVIDER=nim`) or run `python providers.py models` from a
-terminal to list every ID your key can use. Works exactly like the rest of the agent:
-tool calling, approvals, memory and subagents are all unaffected — only the model call
-goes to NVIDIA.
+and the model must support tool calling. Run `python providers.py models` from a
+terminal for the same list. Works exactly like the rest of the agent: tool calling,
+approvals, memory and subagents are all unaffected — only the model call goes to NVIDIA.
 
 Extra keys work like the Ollama key pool (same automatic fallback): primary in
-`NVIDIA_NIM_API_KEY`, fallbacks comma-separated in `NVIDIA_NIM_API_KEYS`. Running your
-own NIM container instead? Point `NVIDIA_NIM_HOST` at it (e.g. `http://localhost:8000/v1`)
+`NVIDIA_NIM_API_KEY`, fallbacks comma-separated in `NVIDIA_NIM_API_KEYS` — or manage
+both in the Setup tab. Running your own NIM container instead? Put its URL in the
+**Endpoint** box (or `NVIDIA_NIM_HOST` in `.env`, e.g. `http://localhost:8000/v1`)
 and no NVIDIA-hosted call is made. `NIM_MAX_TOKENS` caps reply length (default 4096).
+Per-bot profiles carry their own NIM key, key pool and endpoint (masked in the HTTP API).
 
 ## Stoat
 
