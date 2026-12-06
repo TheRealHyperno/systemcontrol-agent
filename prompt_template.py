@@ -136,8 +136,15 @@ def _one_line(text: str) -> str:
 
 def source_label(provider: str = "", ollama_mode: str = "", host: str = "", has_keys: bool = False) -> str:
     """Where the model runs, as shown by {SOURCE}."""
-    if (provider or "ollama").strip().lower() == "anthropic":
+    kind = (provider or "ollama").strip().lower()
+    if kind == "anthropic":
         return "Anthropic"
+    try:
+        from providers import is_nim_provider
+        if is_nim_provider(kind):
+            return "NVIDIA NIM"
+    except ImportError:
+        pass
     mode = (ollama_mode or "").strip().lower()
     if mode not in ("local", "cloud"):                 # same inference as providers.ollama_settings()
         host = (host or "").strip()

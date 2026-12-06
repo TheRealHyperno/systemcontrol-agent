@@ -34,7 +34,8 @@ LEGACY_ENV_FILE = os.path.join(APP_DIR, ".env")
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 # Fields that hold credentials: masked by the HTTP API, never logged.
-SECRET_FIELDS = ("discord_token", "stoat_token", "api_key", "api_keys", "anthropic_api_key")
+SECRET_FIELDS = ("discord_token", "stoat_token", "api_key", "api_keys", "anthropic_api_key",
+                 "nim_api_key", "nim_api_keys")
 
 
 def valid_profile_id(pid: str) -> bool:
@@ -130,13 +131,15 @@ class BotProfile:
     stoat_wake_word: str = "hey claw"
 
     # AI Model & Provider
-    agent_provider: str = "ollama"  # ollama, anthropic
+    agent_provider: str = "ollama"  # ollama, nim (NVIDIA NIM), anthropic
     agent_model: str = "llama3.2"
     ollama_mode: str = "local"  # local, cloud
     ollama_host: str = "http://localhost:11434"
     api_key: str = ""
     api_keys: List[str] = field(default_factory=list)
     anthropic_api_key: str = ""
+    nim_api_key: str = ""                                   # NVIDIA NIM (build.nvidia.com)
+    nim_api_keys: List[str] = field(default_factory=list)   # extra fallback keys
 
     # Workspace & Account Execution Isolation
     agent_account_mode: str = "home_agent"  # home_agent, separate_user, custom
@@ -260,6 +263,10 @@ class BotProfile:
             env["OLLAMA_API_KEYS"] = ",".join(self.api_keys)
         if self.anthropic_api_key:
             env["ANTHROPIC_API_KEY"] = self.anthropic_api_key
+        if self.nim_api_key:
+            env["NVIDIA_NIM_API_KEY"] = self.nim_api_key
+        if self.nim_api_keys:
+            env["NVIDIA_NIM_API_KEYS"] = ",".join(self.nim_api_keys)
 
         # Subagent model
         if self.subagent_model:
@@ -492,6 +499,9 @@ class ProfileManager:
             api_key=api_keys[0] if api_keys else "",
             api_keys=api_keys[1:] if len(api_keys) > 1 else [],
             anthropic_api_key=env_vars.get("ANTHROPIC_API_KEY", ""),
+            nim_api_key=env_vars.get("NVIDIA_NIM_API_KEY", ""),
+            nim_api_keys=[k for k in env_vars.get("NVIDIA_NIM_API_KEYS", "").replace(" ", ",").split(",")
+                          if k],
             agent_account_mode=env_vars.get("AGENT_ACCOUNT_MODE", "home_agent"),
             agent_workdir=env_vars.get("AGENT_WORKDIR", ""),
             agent_run_as_user=env_vars.get("AGENT_RUN_AS_USER", ""),

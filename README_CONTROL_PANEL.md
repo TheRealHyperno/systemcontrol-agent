@@ -188,6 +188,29 @@ no usage for that model, 24 h if it's rejected) and the primary is used again on
 that passes. Only use keys you're entitled to — don't rotate keys to get around
 a provider's limits or terms.
 
+## NVIDIA NIM (no local Ollama needed)
+
+Prefer NVIDIA's hosted models? Grab a free API key at https://build.nvidia.com
+(it starts with `nvapi-`) and set it by hand in `.env`:
+
+```
+AGENT_PROVIDER=nim
+NVIDIA_NIM_API_KEY=nvapi-...
+AGENT_MODEL=meta/llama-3.3-70b-instruct
+```
+
+Model IDs look like `meta/llama-3.3-70b-instruct` or `qwen/qwen2.5-coder-32b-instruct`
+and the model must support tool calling. Click **Fetch available models** in the Setup
+tab (the panel notices `AGENT_PROVIDER=nim`) or run `python providers.py models` from a
+terminal to list every ID your key can use. Works exactly like the rest of the agent:
+tool calling, approvals, memory and subagents are all unaffected — only the model call
+goes to NVIDIA.
+
+Extra keys work like the Ollama key pool (same automatic fallback): primary in
+`NVIDIA_NIM_API_KEY`, fallbacks comma-separated in `NVIDIA_NIM_API_KEYS`. Running your
+own NIM container instead? Point `NVIDIA_NIM_HOST` at it (e.g. `http://localhost:8000/v1`)
+and no NVIDIA-hosted call is made. `NIM_MAX_TOKENS` caps reply length (default 4096).
+
 ## Stoat
 
 Install the library (`pip install stoat.py` — the installer already does this),

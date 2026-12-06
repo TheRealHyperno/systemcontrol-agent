@@ -22,6 +22,16 @@ import urllib.error
 OLLAMA_LOCAL_HOST = "http://localhost:11434"
 OLLAMA_CLOUD_HOST = "https://ollama.com"
 
+# NVIDIA NIM: OpenAI-compatible API hosted by NVIDIA (build.nvidia.com), or a
+# self-hosted NIM container (point NVIDIA_NIM_HOST at it, e.g. http://localhost:8000/v1).
+NIM_HOST = "https://integrate.api.nvidia.com/v1"
+NIM_DEFAULT_MODEL = "meta/llama-3.3-70b-instruct"
+_NIM_PROVIDERS = ("nvidia", "nim", "nvidia_nim")   # accepted AGENT_PROVIDER values
+
+
+def is_nim_provider(kind: str) -> bool:
+    return (kind or "").strip().lower().replace("-", "_") in _NIM_PROVIDERS
+
 
 def collect_api_keys(src=None) -> list[str]:
     """All Ollama Cloud API keys, in priority order, de-duplicated.
@@ -63,6 +73,39 @@ def ollama_settings() -> dict:
     return {"mode": mode, "host": host, "api_key": api_keys[0] if api_keys else "", "api_keys": api_keys}
 
 
+def collect_nim_api_keys(src=None) -> list[str]:
+    """All NVIDIA NIM API keys, in priority order, de-duplicated.
+
+    NVIDIA_NIM_API_KEY   the primary key (nvapi-..., from https://build.nvidia.com)
+    NVIDIA_API_KEY       alias, also accepted as the primary key
+    NVIDIA_NIM_API_KEYS  more keys, separated by commas / spaces / newlines
+    """
+    src = os.environ if src is None else src
+    keys: list[str] = []
+    for chunk in (src.get("NVIDIA_NIM_API_KEY", ""), src.get("NVIDIA_API_KEY", ""),
+                  src.get("NVIDIA_NIM_API_KEYS", "")):
+        for k in re.split(r"[,\s;]+", chunk or ""):
+            if k and k not in keys:
+                keys.append(k)
+    return keys
+
+
+def nim_settings() -> dict:
+    """
+    Work out where to talk to NVIDIA NIM, from env vars:
+
+      NVIDIA_NIM_HOST    custom host (default: https://integrate.api.nvidia.com/v1;
+                         point it at a self-hosted NIM container to use that instead)
+      NVIDIA_NIM_API_KEY key from https://build.nvidia.com (NVIDIA_API_KEY also works)
+      NVIDIA_NIM_API_KEYS extra keys, comma-separated — used as fallbacks, in order
+
+    Returns {"host", "api_key" (first key), "api_keys" (all keys)}.
+    """
+    api_keys = collect_nim_api_keys()
+    host = os.environ.get("NVIDIA_NIM_HOST", "").strip().rstrip("/") or NIM_HOST
+    return {"host": host, "api_key": api_keys[0] if api_keys else "", "api_keys": api_keys}
+
+
 # ── API key pool: use keys in order, fall back when one fails ───────────────
 # How long (seconds) a key is skipped after it fails with each HTTP status.
 KEY_COOLDOWNS = {429: 15 * 60,      # usage / rate limit hit
@@ -83,8 +126,9 @@ class KeyPool:
     over. The primary key is picked up again automatically once its cooldown ends.
     Thread-safe (subagents call the model from several threads)."""
 
-    def __init__(self, keys):
+    def __init__(self, keys, kind: str = "ollama"):
         self.keys = list(keys)
+        self.kind = kind                                 # "ollama" or "nim" — picks the wording
         self._until: dict[int, tuple[float, int]] = {}   # idx -> (retry_at, http_code)
         self._lock = threading.Lock()
         self._notices: list[str] = []
@@ -118,7 +162,7 @@ class KeyPool:
                 self._notices.append(msg)
             else:
                 msg = f"🔑 API key #{idx + 1} ({_mask(self.keys[idx])}) {why}. No other keys available."
-            print(f"[ollama] {msg}", flush=True)
+            print(f"[{'ollama' if self.kind == 'ollama' else 'nvidia nim'}] {msg}", flush=True)
 
     def drain_notices(self) -> list[str]:
         with self._lock:
@@ -131,13 +175,19 @@ class KeyPool:
             state = dict(self._until)
         if len(self.keys) == 1:
             code = state.get(0, (0, 0))[1]
-            return _explain_key_failure(code, host, model)
+            return (_explain_nim_failure(code, "", host, model) if self.kind == "nim"
+                    else _explain_key_failure(code, host, model))
         parts = []
         for i, k in enumerate(self.keys):
             u = state.get(i)
             if u:
                 mins = max(1, int((u[0] - now) / 60))
                 parts.append(f"#{i + 1} ({_mask(k)}) HTTP {u[1]}, retry in ~{mins} min")
+        if self.kind == "nim":
+            return (f"All {len(self.keys)} NVIDIA NIM API keys are unavailable right now: "
+                    + "; ".join(parts) +
+                    f". Get another key at https://build.nvidia.com, or pick a model your "
+                    f"usage covers ('{model}' may not be).")
         return (f"All {len(self.keys)} Ollama API keys are unavailable right now: " + "; ".join(parts) +
                 f". Add credits or another key at https://ollama.com/settings/keys, "
                 f"or pick a model included in your plan ('{model}' may not be).")
@@ -161,13 +211,13 @@ _POOL: "KeyPool | None" = None
 _POOL_LOCK = threading.Lock()
 
 
-def _get_pool(keys) -> KeyPool:
+def _get_pool(keys, kind: str = "ollama") -> KeyPool:
     """One pool shared by the main agent and its subagents, so a failed key is
-    skipped everywhere. Rebuilt only if the list of keys changes."""
+    skipped everywhere. Rebuilt only if the list of keys (or provider kind) changes."""
     global _POOL
     with _POOL_LOCK:
-        if _POOL is None or _POOL.keys != list(keys):
-            _POOL = KeyPool(keys)
+        if _POOL is None or _POOL.keys != list(keys) or _POOL.kind != kind:
+            _POOL = KeyPool(keys, kind=kind)
         return _POOL
 
 
@@ -200,6 +250,30 @@ def list_ollama_models(host: str = "", api_key: str = "", timeout: float = 15.0)
     return sorted(n for n in names if n)
 
 
+def list_nim_models(api_key: str, host: str = "", timeout: float = 15.0) -> list[str]:
+    """
+    Ask NVIDIA NIM which model IDs it offers (GET /models — OpenAI-compatible).
+    Works for the hosted API (build.nvidia.com key) and self-hosted NIM containers.
+    Raises RuntimeError with a human-readable message on failure.
+    """
+    host = (host or NIM_HOST).rstrip("/")
+    req = urllib.request.Request(f"{host}/models")
+    if api_key:
+        req.add_header("Authorization", f"Bearer {api_key}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise RuntimeError(f"{host} rejected the API key (HTTP {e.code}). "
+                               "Get a key at https://build.nvidia.com (it starts with 'nvapi-')") from e
+        raise RuntimeError(f"{host} returned HTTP {e.code}") from e
+    except Exception as e:
+        raise RuntimeError(f"Couldn't reach {host}: {e}") from e
+    ids = [m.get("id") for m in data.get("data", [])]
+    return sorted(i for i in ids if i)
+
+
 def _cloud_model_id(model: str) -> str:
     """The hosted API (ollama.com) uses plain IDs like 'gpt-oss:120b'; the
     '-cloud' / ':cloud' suffix is only for cloud models run via a local server."""
@@ -218,6 +292,28 @@ def _to_openai_tool_schema(schema: dict) -> dict:
             "parameters": schema.get("input_schema", {"type": "object", "properties": {}}),
         },
     }
+
+
+class NimHTTPError(Exception):
+    """An HTTP error from a NVIDIA NIM call, with the status code kept on it."""
+
+    def __init__(self, code: int, detail: str = ""):
+        super().__init__(f"HTTP {code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+def _explain_nim_failure(code: int, detail: str, host: str, model: str) -> str:
+    if code in (401, 403):
+        return (f"{host} rejected the API key (HTTP {code}). "
+                "Check NVIDIA_NIM_API_KEY — keys live at https://build.nvidia.com")
+    if code == 402:
+        return (f"'{model}' isn't available for your NVIDIA NIM usage (HTTP {code}). "
+                "Pick another model (🔎 Fetch available models) or add credits.")
+    if code == 429:
+        return ("NVIDIA NIM usage limit reached (HTTP 429). Wait a bit, use another model "
+                "or another API key.")
+    return f"NVIDIA NIM request failed (HTTP {code})" + (f": {detail}" if detail else "")
 
 
 class AnthropicProvider:
@@ -367,13 +463,140 @@ class OllamaProvider:
         return {"role": "assistant", "content": text, "tool_calls": tool_calls}
 
 
+class NvidiaNimProvider:
+    """Talks to NVIDIA NIM (https://build.nvidia.com, or a self-hosted NIM container).
+    OpenAI-compatible /chat/completions over plain urllib — no extra dependency.
+    Needs a model that supports tool calling (e.g. meta/llama-3.3-70b-instruct,
+    qwen/qwen2.5-coder-32b-instruct, nvidia/llama-3.3-nemotron-super-49b-v1, ...).
+    One or more API keys (tried in order; see KeyPool)."""
+
+    def __init__(self, model: str, system_prompt: str, api_key: str = "",
+                 host: str = "", api_keys: "list[str] | None" = None, timeout: float = 240.0):
+        self.model = model
+        self.system_prompt = system_prompt
+        self.host = (host or NIM_HOST).rstrip("/")
+        self.timeout = timeout
+        self.keys = list(api_keys) if api_keys else ([api_key] if api_key else [])
+        if not self.keys:
+            raise RuntimeError("NVIDIA NIM needs an API key (NVIDIA_NIM_API_KEY, "
+                               "free at https://build.nvidia.com — it starts with 'nvapi-')")
+        self.pool = _get_pool(self.keys, kind="nim")
+
+    def _to_native(self, history: list) -> list:
+        native = [{"role": "system", "content": self.system_prompt}]
+        for m in history:
+            if m["role"] == "user":
+                native.append({"role": "user", "content": m["content"]})
+            elif m["role"] == "assistant":
+                msg = {"role": "assistant", "content": m.get("content")}
+                if m.get("tool_calls"):
+                    msg["tool_calls"] = [
+                        {"id": tc["id"], "type": "function",
+                         "function": {"name": tc["name"],
+                                      "arguments": json.dumps(tc.get("input") or {})}}
+                        for tc in m["tool_calls"]
+                    ]
+                native.append(msg)
+            elif m["role"] == "tool":
+                native.append(
+                    {"role": "tool", "tool_call_id": m["tool_call_id"], "content": m["content"]}
+                )
+        return native
+
+    def _request(self, key: str, body: dict) -> dict:
+        """One POST to /chat/completions. Raises NimHTTPError(code, detail) on HTTP errors."""
+        req = urllib.request.Request(
+            f"{self.host}/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                payload = json.loads(e.read().decode("utf-8"))
+                err = payload.get("error")
+                if isinstance(err, dict):
+                    detail = err.get("message") or ""
+                detail = detail or (err if isinstance(err, str) else "") \
+                    or str(payload.get("detail") or "")
+            except Exception:
+                pass
+            raise NimHTTPError(e.code, detail) from e
+
+    def step(self, history: list, tool_schemas: list) -> dict:
+        body = {
+            "model": self.model,
+            "messages": self._to_native(history),
+            "max_tokens": int(os.environ.get("NIM_MAX_TOKENS", "4096") or 4096),
+        }
+        if tool_schemas:
+            body["tools"] = [_to_openai_tool_schema(s) for s in tool_schemas]
+        messages = body["messages"]
+        while True:
+            slot = self.pool.acquire()
+            if slot is None:
+                raise RuntimeError(self.pool.exhausted_message(self.host, self.model))
+            idx, key = slot
+            try:
+                resp = self._request(key, body)
+                self.pool.mark_ok(idx)
+                break
+            except NimHTTPError as e:
+                if e.code in KEY_COOLDOWNS:
+                    self.pool.mark_bad(idx, e.code)   # park this key; loop picks the next one
+                    continue
+                if e.code == 404:
+                    raise RuntimeError(
+                        f"Model '{self.model}' not found on {self.host}. "
+                        "List valid IDs with:  python providers.py models"
+                    ) from e
+                raise RuntimeError(_explain_nim_failure(e.code, e.detail, self.host, self.model)) from e
+            except Exception as e:
+                raise RuntimeError(f"Couldn't reach {self.host}: {e}") from e
+        msg = (resp.get("choices") or [{}])[0].get("message") or {}
+        text = (msg.get("content") or "").strip() or None
+        tool_calls = []
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            raw = fn.get("arguments")
+            if isinstance(raw, str):                       # NIM sends arguments as JSON text
+                try:
+                    raw = json.loads(raw)
+                except ValueError:
+                    raw = {}
+            tool_calls.append(
+                {
+                    "id": tc.get("id") or f"call_{uuid.uuid4().hex[:8]}",
+                    "name": fn.get("name") or "",
+                    "input": raw or {},
+                }
+            )
+        return {"role": "assistant", "content": text, "tool_calls": tool_calls}
+
+
 def build_provider(system_prompt: str, model: str | None = None):
-    """AGENT_PROVIDER=ollama (default; local or Ollama Cloud) or anthropic, picked via env vars."""
+    """AGENT_PROVIDER=ollama (default; local or Ollama Cloud), nvidia/nim (NVIDIA NIM)
+    or anthropic, picked via env vars."""
     kind = os.environ.get("AGENT_PROVIDER", "ollama").lower()
     if kind == "anthropic":
         return AnthropicProvider(
             model=model or os.environ.get("AGENT_MODEL", "claude-sonnet-4-6"),
             api_key=os.environ["ANTHROPIC_API_KEY"],
+            system_prompt=system_prompt,
+        )
+    if is_nim_provider(kind):
+        cfg = nim_settings()
+        if not cfg["api_keys"]:
+            raise RuntimeError("NVIDIA NIM mode needs NVIDIA_NIM_API_KEY "
+                               "(get a free key at https://build.nvidia.com — it starts with 'nvapi-')")
+        return NvidiaNimProvider(
+            model=model or os.environ.get("AGENT_MODEL", NIM_DEFAULT_MODEL),
+            api_keys=cfg["api_keys"],
+            host=cfg["host"],
             system_prompt=system_prompt,
         )
     cfg = ollama_settings()
@@ -388,8 +611,25 @@ def build_provider(system_prompt: str, model: str | None = None):
     )
 
 
+def _print_ollama_models() -> None:
+    cfg = ollama_settings()
+    print(f"[{cfg['mode']}] {cfg['host']}")
+    last_err = None
+    for key in (cfg["api_keys"] or [""]):          # first key that works wins
+        try:
+            for name in list_ollama_models(cfg["host"], key):
+                print(" ", name)
+            last_err = None
+            break
+        except RuntimeError as e:
+            last_err = e
+    if last_err:
+        print("Error:", last_err)
+        sys.exit(1)
+
+
 if __name__ == "__main__":
-    # python providers.py models   -> print the model IDs your configured Ollama offers
+    # python providers.py models   -> print the model IDs your configured backend offers
     here = os.path.dirname(os.path.abspath(__file__))
     envp = os.path.join(here, ".env")
     if os.path.exists(envp):
@@ -399,19 +639,26 @@ if __name__ == "__main__":
                 k, _, v = line.partition("=")
                 os.environ.setdefault(k.strip(), v.strip())
     if len(sys.argv) > 1 and sys.argv[1] == "models":
-        cfg = ollama_settings()
-        print(f"[{cfg['mode']}] {cfg['host']}")
-        last_err = None
-        for key in (cfg["api_keys"] or [""]):          # first key that works wins
-            try:
-                for name in list_ollama_models(cfg["host"], key):
-                    print(" ", name)
-                last_err = None
-                break
-            except RuntimeError as e:
-                last_err = e
-        if last_err:
-            print("Error:", last_err)
-            sys.exit(1)
+        if is_nim_provider(os.environ.get("AGENT_PROVIDER", "ollama")):
+            keys = collect_nim_api_keys()
+            if not keys:
+                print("Error: NVIDIA_NIM_API_KEY is not set "
+                      "(get a free key at https://build.nvidia.com)")
+                sys.exit(1)
+            print(f"[nvidia nim] {nim_settings()['host']}")
+            last_err = None
+            for key in keys:                       # first key that works wins
+                try:
+                    for name in list_nim_models(key):
+                        print(" ", name)
+                    last_err = None
+                    break
+                except RuntimeError as e:
+                    last_err = e
+            if last_err:
+                print("Error:", last_err)
+                sys.exit(1)
+        else:
+            _print_ollama_models()
     else:
         print("usage: python providers.py models")

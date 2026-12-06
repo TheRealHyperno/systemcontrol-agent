@@ -75,8 +75,11 @@ FIELDS_AGENT = [
     ("OLLAMA_HOST", "Ollama host", False),
     ("OLLAMA_API_KEY", "Ollama API key (leave empty for local)", True),
     ("OLLAMA_API_KEYS", "Extra Ollama keys, comma-sep pool", True),
-    ("AGENT_PROVIDER", "Cloud provider (empty = local only)", False),
+    ("AGENT_PROVIDER", "Provider (empty=Ollama; nim = NVIDIA NIM)", False),
     ("ANTHROPIC_API_KEY", "Anthropic API key", True),
+    ("NVIDIA_NIM_API_KEY", "NVIDIA NIM API key (nvapi-…, build.nvidia.com)", True),
+    ("NVIDIA_NIM_API_KEYS", "Extra NVIDIA NIM keys, comma-sep pool", True),
+    ("NVIDIA_NIM_HOST", "NVIDIA NIM host (default: integrate.api.nvidia.com/v1)", False),
     ("APPROVAL_MODE", "Approval mode (auto / manual)", False),
 ]
 FIELDS_CONSOLE = [

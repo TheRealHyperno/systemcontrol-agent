@@ -1562,6 +1562,8 @@ class ControlPanel(tk.Tk):
 
         # Start from the existing .env so hand-added keys (e.g. ANTHROPIC_API_KEY) survive
         env = load_env()
+        from providers import is_nim_provider
+        keep_nim = is_nim_provider(env.get("AGENT_PROVIDER", ""))   # hand-set in .env; the GUI has no switch for it
         for k in ("DISCORD_BOT_TOKEN", "ALLOWED_CHANNEL_IDS", "STOAT_BOT_TOKEN",
                   "STOAT_ALLOWED_CHANNEL_IDS", "STOAT_BOT_MODE", "STOAT_WAKE_WORD",
                   "OLLAMA_API_KEY", "OLLAMA_API_KEYS"):
@@ -1572,7 +1574,7 @@ class ControlPanel(tk.Tk):
             "BOT_MODE": self.mode_var.get(),
             "WAKE_WORD": self.wake_var.get().strip() or "hey claw",
             "AGENT_NAME": " ".join(self.agent_name_var.get().split()),
-            "AGENT_PROVIDER": "ollama",
+            "AGENT_PROVIDER": (env.get("AGENT_PROVIDER", "").strip() if keep_nim else "ollama"),
             "AGENT_MODEL": self.model_var.get().strip() or ("gpt-oss:120b" if cloud else "llama3.2"),
             "OLLAMA_MODE": "cloud" if cloud else "local",
             "OLLAMA_HOST": ("https://ollama.com" if cloud
@@ -1686,7 +1688,12 @@ class ControlPanel(tk.Tk):
             self._refresh_keys_list(select=j)
 
     def _fetch_models(self):
-        """List the model IDs the chosen Ollama (local or cloud) actually offers."""
+        """List the model IDs the chosen backend offers — Ollama (local or cloud), or
+        NVIDIA NIM when AGENT_PROVIDER=nim is set in .env."""
+        import providers as _providers
+        if _providers.is_nim_provider(load_env().get("AGENT_PROVIDER", "")):
+            self._fetch_nim_models()
+            return
         from providers import list_ollama_models, OLLAMA_CLOUD_HOST
         cloud = self.ollama_mode_var.get() == "cloud"
         host = OLLAMA_CLOUD_HOST if cloud else (self.ollama_host_var.get().strip()
@@ -1705,6 +1712,39 @@ class ControlPanel(tk.Tk):
             for key in keys:                      # first key that works wins
                 try:
                     names = list_ollama_models(host, key)
+                    break
+                except RuntimeError as e:
+                    err = e
+            if names is None:
+                self.after(0, lambda: self.model_fetch_lbl.config(text=f"{err}", fg=C["red"]))
+                return
+
+            def done():
+                self.model_combo["values"] = names
+                self.model_fetch_lbl.config(
+                    text=tr("✓ {n} model(s) — open the dropdown to choose", n=len(names)), fg=C["green"])
+                if names and self.model_var.get().strip() not in names:
+                    self.model_combo.set(names[0])
+            self.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _fetch_nim_models(self):
+        """List the NVIDIA NIM model IDs the configured key(s) can use."""
+        import providers as _providers
+        keys = _providers.collect_nim_api_keys()
+        if not keys:
+            messagebox.showinfo(
+                tr("API key needed"),
+                tr("Set NVIDIA_NIM_API_KEY in .env first — get a free key at https://build.nvidia.com"))
+            return
+        self.model_fetch_lbl.config(text=tr("fetching…"), fg=C["yellow"])
+
+        def worker():
+            names, err = None, None
+            for key in keys:                      # first key that works wins
+                try:
+                    names = _providers.list_nim_models(key, _providers.nim_settings()["host"])
                     break
                 except RuntimeError as e:
                     err = e
