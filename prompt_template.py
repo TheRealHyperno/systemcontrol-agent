@@ -26,7 +26,7 @@ VARIABLES = (
     ("{PRONOUNS}", "its pronouns, exactly as typed (\"not specified\" if left blank)"),
     ("{MODEL}", "the LLM model it runs on"),
     ("{SOURCE}", "where that model runs: Ollama Cloud, Ollama (local) or Anthropic"),
-    ("{VERSION}", "the SystemC release name, e.g. Drovex (beta)"),
+    ("{VERSION}", "the SystemC release name, e.g. 2.1.0 (release)"),
 )
 
 _VAR_RE = re.compile(r"\{(NAME|GENDER|PRONOUNS|MODEL|SOURCE|VERSION)\}")

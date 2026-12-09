@@ -196,7 +196,7 @@ def declares(name: str, attr: str) -> bool:
     return False
 
 
-FIELD_TYPES = ("text", "secret", "number", "bool", "choice", "list")
+FIELD_TYPES = ("text", "secret", "number", "bool", "choice", "list", "multiline")
 _KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
@@ -350,6 +350,9 @@ def coerce(field: dict, raw: Optional[str]) -> Any:
         return int(n) if n.is_integer() and "." not in raw else n
     if t == "list":
         return [x.strip() for x in raw.replace(";", ",").split(",") if x.strip()]
+    if t == "multiline":
+        # Unescape newlines stored as \n in .env
+        return raw.replace("\\r", "\r").replace("\\n", "\n").replace("\\\\", "\\")
     return raw
 
 

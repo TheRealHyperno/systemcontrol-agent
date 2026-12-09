@@ -1,6 +1,6 @@
 # Integrations
 
-> Full guide to how integrations load, how the agent calls them, approvals, settings and the backend: [`../INTEGRATIONS.md`](../INTEGRATIONS.md).
+> Full guide to how integrations load, how the agent calls them, approvals, settings and the backend: [`../docs/INTEGRATIONS.md`](../docs/INTEGRATIONS.md).
 
 An integration is a single Python file in this folder that gives the agent extra tools.
 
@@ -78,7 +78,7 @@ A field is a dict:
 | Key | Meaning |
 |---|---|
 | `key` | the `.env` name. **Must start with your file name in capitals** (`weather.py` → `WEATHER_...`), which stops integrations clashing with each other or with core settings |
-| `type` | `text` (default), `secret`, `number`, `bool`, `choice`, `list` |
+| `type` | `text` (default), `secret`, `number`, `bool`, `choice`, `list`, `multiline` |
 | `label`, `description` | shown above / below the input (label defaults to the key) |
 | `default` | used when nothing is saved |
 | `choices` | required for `choice` |
@@ -102,7 +102,7 @@ yet" stub. Today discord_admin's Admins and Approvals use drawers.
 
 Declared `fields` are served over HTTP automatically. An integration can add more endpoints by defining
 `api_router()`, mounted under `/api/v1/integrations/<name>/` behind a bearer token. See
-[`../API.md`](../API.md) for the endpoint reference and a worked example.
+[`../docs/API.md`](../docs/API.md) for the endpoint reference and a worked example.
 
 Tool names must be unique across everything; prefix them with your integration's name.
 A broken integration is skipped with a message in the log — it won't stop the bot.

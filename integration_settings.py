@@ -255,11 +255,17 @@ def _to_env(field: dict, value) -> str:
             if field["pattern"] and not re.search(field["pattern"], x):
                 raise SettingsError(f"{label}: {x!r} isn't valid.")
         return ",".join(items)
-    # text / secret
-    v = str(value).strip()
-    if "\n" in v or "\r" in v:
+    # text / secret / multiline
+    raw = str(value)
+    is_multiline = field["type"] == "multiline"
+    if not is_multiline and ("\n" in raw or "\r" in raw):
         raise SettingsError(f"{label} must be a single line.")
-    if field["pattern"] and not re.search(field["pattern"], v):
+    v = raw.strip() if not is_multiline else raw.rstrip("\r\n")
+    # For multiline, escape newlines so .env stays single-line
+    if is_multiline:
+        v = v.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+    pattern = field.get("pattern")
+    if pattern and not re.search(pattern, v):
         raise SettingsError(f"{label} isn't valid.")
     return v
 

@@ -9,17 +9,18 @@ before anything is installed:
     python3 version.py
 """
 
-SYSTEMC_VERSION = "Aurelia"   # codename and/or version
-SYSTEMC_STAGE = "beta"       # "beta", "release", ... ("" to leave it out)
+SYSTEMC_VERSION = "2.1.0"   # codename and/or version
+SYSTEMC_STAGE = "release"       # "beta", "release", ... ("" to leave it out)
+# Example: SYSTEMC_VERSION = "2.1.0", SYSTEMC_STAGE = "release" -> "2.1.0 (release)"
 
 
 def display() -> str:
-    """e.g. 'Drovex (beta)' -- used in the system prompt."""
+    """e.g. '2.1.0 (release)' -- used in the system prompt."""
     return f"{SYSTEMC_VERSION} ({SYSTEMC_STAGE})" if SYSTEMC_STAGE else SYSTEMC_VERSION
 
 
 def banner() -> str:
-    """e.g. 'You are running a beta version of SystemC codenamed Drovex.'"""
+    """e.g. 'You are running a release version of SystemC codenamed 2.1.0.'"""
     kind = f"a {SYSTEMC_STAGE} version" if SYSTEMC_STAGE else "version"
     return f"You are running {kind} of SystemC codenamed {SYSTEMC_VERSION}."
 

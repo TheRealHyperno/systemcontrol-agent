@@ -33,7 +33,7 @@ If the agent directory does not exist yet (or if the separate user hasn't been c
 The **Updates** tab checks a GitHub repo's releases for a newer SystemC and installs it.
 
 1. Enter the source as `owner/repo` (or paste the github.com link) and press **Check for updates**.
-   Tick **Include pre-releases** to follow betas too. The source is saved as `UPDATE_REPO`
+   Tick **Include pre-releases** to follow beta releases too. The source is saved as `UPDATE_REPO`
    (and `UPDATE_PRERELEASE`) in `.env`.
 2. If a newer release exists, press **Update now**. It downloads the release zip, byte-compiles
    every `.py` file in it (a syntax error aborts before anything is touched), backs up each file
@@ -78,7 +78,7 @@ Variables you can put in the prompt (click one to insert it at the cursor):
 | `{GENDER}` / `{PRONOUNS}` | exactly what you typed (`not specified` if blank) |
 | `{MODEL}` | the LLM model, e.g. `gpt-oss:120b` |
 | `{SOURCE}` | `Ollama Cloud`, `Ollama (local)` or `Anthropic` |
-| `{VERSION}` | the SystemC release name, e.g. `Drovex (beta)` |
+| `{VERSION}` | the SystemC release name, e.g. `2.1.0 (release)` |
 
 Only these exact uppercase tokens are replaced; other braces in your prompt are left alone. Integration
 tool descriptions and memory are appended after your prompt automatically. In `.env` / the profile these

@@ -3094,6 +3094,15 @@ class ControlPanel(tk.Tk):
             hint(f["description"])
             return (lambda: box.get() or None), (box.get() or None)
 
+        if t == "multiline":
+            var = tk.StringVar(value=value or "")
+            text_widget = tk.Text(row, bg=C["panel"], fg=C["text"],
+                                   insertbackground=C["text"], relief="flat", width=44, height=4)
+            text_widget.pack(anchor="w", fill="x", expand=True)
+            text_widget.insert("1.0", value if value else "")
+            hint(f["description"])
+            return (lambda: text_widget.get("1.0", "end-1c") or None), (value or "")
+
         if t == "secret":
             var, clear = tk.StringVar(), tk.BooleanVar()
             entry(var, show="•")

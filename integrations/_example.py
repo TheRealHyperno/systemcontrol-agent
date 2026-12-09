@@ -15,7 +15,7 @@ DESCRIPTION = "Says hello — a template for writing your own integration."
 # inputs, the HTTP API gets GET/PUT .../integrations/example/settings, and values are validated
 # and saved to .env for you. Keys must start with the file name in capitals (EXAMPLE_ here) —
 # rename them when you rename the file.
-# Types: text | secret | number | bool | choice | list.
+# Types: text | secret | number | bool | choice | list | multiline.
 # Use several pages with "submenu": [{"id": ..., "title": ..., "fields": [...]}, ...].
 PANEL = {
     "title": "Example",
@@ -23,6 +23,8 @@ PANEL = {
     "fields": [
         {"key": "EXAMPLE_GREETING", "label": "Greeting", "type": "text", "default": "Hello",
          "description": "The word example_hello starts with."},
+        {"key": "EXAMPLE_BIO", "label": "Bio", "type": "multiline", "default": "Hello!\nThis is a multiline field.",
+         "description": "A longer description that can span multiple lines."},
         {"key": "EXAMPLE_SHOUT", "label": "Shout it", "type": "bool", "default": False},
     ],
 }

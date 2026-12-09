@@ -271,7 +271,7 @@ with `fields` get generated pages. A field takes:
 | Key | Meaning |
 |---|---|
 | `key` | The `.env` variable. **Must start with your file name in capitals** (`dice_roller.py` → `DICE_ROLLER_`), which keeps integrations from clashing with each other or with core settings like `INTEGRATIONS` and `SYSTEMC_API_TOKEN` |
-| `type` | `text` (default), `secret`, `number`, `bool`, `choice`, `list` |
+| `type` | `text` (default), `secret`, `number`, `bool`, `choice`, `list`, `multiline` |
 | `label`, `description` | Shown in the UI (label defaults to the key) |
 | `default` | Used when nothing is saved |
 | `choices` | Required for `choice` |
@@ -287,6 +287,7 @@ How each type is stored in `.env` and read back by `get_setting`:
 | `number` | `7` or `0.5` | `int` or `float` |
 | `bool` | `true` / `false` | `bool` (`1 true yes on` count as true) |
 | `list` | `a,b,c` (duplicates removed, no commas inside items) | `list[str]` |
+| `multiline` | escaped newlines (`Line 1\nLine 2` → `Line 1\\nLine 2`) | `str` with real newlines preserved |
 
 An unset or unparseable value gives the field's `default`.
 
@@ -356,6 +357,9 @@ PANEL = {
         {"key": "DICE_ROLLER_ALLOWED_USER_IDS", "label": "Only these users", "type": "list",
          "pattern": r"^\d{15,25}$",
          "description": "Discord/Stoat user IDs. Leave empty to allow everyone."},
+        {"key": "DICE_ROLLER_NOTES", "label": "Roll notes", "type": "multiline",
+         "default": "Notes on rolling:\n- Use for games\n- Max dice enforced per roll",
+         "description": "Multi-line notes shown to the user (supports newlines)"},
     ],
 }
 
