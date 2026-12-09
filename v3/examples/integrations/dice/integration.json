@@ -1,0 +1,29 @@
+{
+  "name": "dice",
+  "title": "Dice Roller",
+  "description": "Roll dice and flip coins — a minimal example integration",
+  "version": "1.0.0",
+  "command": ["python3", "server.py"],
+  "prompt": "The dice integration rolls polyhedral dice. Use roll_dice for anything random.",
+  "fields": [
+    {
+      "key": "DICE_DEFAULT_SIDES",
+      "label": "Default sides",
+      "type": "number",
+      "default": 6,
+      "description": "Sides used when the model doesn't specify"
+    }
+  ],
+  "tools": [
+    {
+      "name": "roll_dice",
+      "description": "Roll one die with the given number of sides and return the result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sides": { "type": "integer", "description": "How many sides (default from settings)" }
+        }
+      }
+    }
+  ]
+}

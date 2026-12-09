@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SystemC — Control Panel</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎛️</text></svg>">
+</head>
+<body>
+<div id="login" class="login-screen hidden">
+  <form class="login-card" id="login-form">
+    <h1>🎛️ SystemC</h1>
+    <p>Enter the API token to open the control panel.<br>It's in <code>config.toml</code> under <code>[web] token</code>.</p>
+    <input type="password" id="login-token" placeholder="API token" autocomplete="current-password" autofocus>
+    <button type="submit">Unlock</button>
+    <p id="login-error" class="error hidden">That token didn't work.</p>
+  </form>
+</div>
+
+<div id="app" class="shell hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-icon">🎛️</span><div><strong>SystemC</strong><small id="brand-version"></small></div></div>
+    <nav>
+      <a href="#/dashboard" data-view="dashboard">📊 Dashboard</a>
+      <a href="#/chat" data-view="chat">💬 Chat</a>
+      <a href="#/activity" data-view="activity">⚡ Activity</a>
+      <a href="#/approvals" data-view="approvals">⚠️ Approvals <span id="approvals-badge" class="badge hidden"></span></a>
+      <a href="#/sessions" data-view="sessions">🗂️ Sessions</a>
+      <a href="#/memory" data-view="memory">🧠 Memory</a>
+      <a href="#/tools" data-view="tools">🔧 Tools</a>
+      <a href="#/integrations" data-view="integrations">🧩 Integrations</a>
+      <a href="#/config" data-view="config">⚙️ Config</a>
+    </nav>
+    <footer><span id="conn-dot" class="dot"></span><span id="conn-label">connecting…</span></footer>
+  </aside>
+
+  <main id="main">
+    <!-- Dashboard -->
+    <section class="view" id="view-dashboard">
+      <header><h1>Dashboard</h1><button data-action="refresh-status">Refresh</button></header>
+      <div class="stat-grid" id="stat-grid"></div>
+      <div class="card"><h2>Model</h2><div id="model-info" class="kv"></div></div>
+      <div class="card"><h2>Local rate limit</h2><div id="rate-info" class="kv"></div></div>
+    </section>
+
+    <!-- Chat -->
+    <section class="view" id="view-chat">
+      <header>
+        <h1>Chat</h1>
+        <select id="chat-session"></select>
+        <input id="new-session" placeholder="new session name" size="12">
+        <button data-action="create-session">Create</button>
+      </header>
+      <div class="chat-log" id="chat-log"></div>
+      <div class="chat-input-row">
+        <textarea id="chat-input" rows="2" placeholder="Message the agent… (Enter to send, Shift+Enter for newline)"></textarea>
+        <button id="chat-send">Send</button>
+      </div>
+    </section>
+
+    <!-- Activity -->
+    <section class="view" id="view-activity">
+      <header><h1>Activity</h1><label><input type="checkbox" id="activity-pause"> paused</label></header>
+      <div class="event-log" id="event-log"></div>
+    </section>
+
+    <!-- Approvals -->
+    <section class="view" id="view-approvals">
+      <header><h1>Approvals</h1><button data-action="refresh-approvals">Refresh</button></header>
+      <div id="pending-list" class="stack"></div>
+      <div class="card"><h2>Audit log</h2><div id="approval-audit"></div></div>
+    </section>
+
+    <!-- Sessions -->
+    <section class="view" id="view-sessions">
+      <header><h1>Sessions</h1><button data-action="refresh-sessions">Refresh</button></header>
+      <div id="sessions-table"></div>
+    </section>
+
+    <!-- Memory -->
+    <section class="view" id="view-memory">
+      <header><h1>Memory</h1><button data-action="save-memory">Save MEMORY.md</button></header>
+      <div class="split">
+        <div class="card grow"><h2>MEMORY.md (long-term)</h2><textarea id="memory-editor" rows="18" spellcheck="false"></textarea></div>
+        <div class="card grow"><h2>Daily logs</h2><select id="daily-select"></select><pre id="daily-view" class="log-view"></pre></div>
+      </div>
+    </section>
+
+    <!-- Tools -->
+    <section class="view" id="view-tools">
+      <header><h1>Tools</h1><button data-action="refresh-tools">Refresh</button></header>
+      <div id="tools-list" class="stack"></div>
+    </section>
+
+    <!-- Integrations -->
+    <section class="view" id="view-integrations">
+      <header><h1>Integrations</h1><button data-action="refresh-integrations">Refresh</button></header>
+      <p class="hint">Tool packs live in <code>~/.config/systemc/integrations/&lt;name&gt;/integration.json</code> and speak MCP over stdio — any language works, and off-the-shelf MCP servers drop in as-is.</p>
+      <div id="integrations-list" class="stack"></div>
+    </section>
+
+    <!-- Config -->
+    <section class="view" id="view-config">
+      <header><h1>Config</h1><button data-action="save-config">Save</button></header>
+      <p class="hint">Model/backend changes apply on the next turn; frontend and integration changes need a daemon restart.</p>
+      <div id="config-form"></div>
+    </section>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

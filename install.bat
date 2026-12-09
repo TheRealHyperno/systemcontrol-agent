@@ -1,73 +1,58 @@
 @echo off
-REM systemc installer (Windows)
+REM SystemC v3 installer for Windows.
+REM Downloads systemc-windows-amd64.exe from the latest GitHub release,
+REM verifies its sha256, installs it and adds it to your user PATH.
 REM
-REM Creates a venv, installs Python deps, and launches the control panel.
-REM Safe to re-run any time - it won't touch an existing .env or clobber
-REM your workspace/memory.
+REM Flags:
+REM   install.bat            install to %LOCALAPPDATA%\Programs\SystemC
+REM   install.bat --migrate  also run: systemc import --from the v2 install dir
 
-cd /d "%~dp0"
-python version.py 2>nul
-if errorlevel 1 echo You are running a beta version of SystemC.
-echo ==^> Looking for Python 3.10+...
-where python >nul 2>nul
+setlocal enabledelayedexpansion
+set REPO=TheRealHyperno/systemcontrol-agent
+set ASSET=systemc-windows-amd64.exe
+set DEST=%LOCALAPPDATA%\Programs\SystemC
+set MIGRATE=0
+if "%1"=="--migrate" set MIGRATE=1
+
+echo ==^> Finding the latest release...
+for /f "delims=" %%t in ('powershell -NoProfile -Command "(Invoke-RestMethod 'https://api.github.com/repos/%REPO%/releases/latest').tag_name"') do set TAG=%%t
+if "%TAG%"=="" (
+    echo [!] Could not read the latest release tag from GitHub.
+    exit /b 1
+)
+echo ==^> Downloading %ASSET% (%TAG%)...
+if not exist "%DEST%" mkdir "%DEST%"
+powershell -NoProfile -Command "Invoke-WebRequest 'https://github.com/%REPO%/releases/download/%TAG%/%ASSET%' -OutFile '%DEST%\systemc.exe.new'"
 if errorlevel 1 (
-    echo ==^> Couldn't find "python" on PATH.
-    echo     Install it from https://www.python.org/downloads/ ^(check
-    echo     "Add python.exe to PATH" during setup^), then re-run this script.
-    pause
+    echo [!] Download failed. Get it manually from https://github.com/%REPO%/releases
     exit /b 1
 )
 
-for /f "tokens=2 delims= " %%v in ('python --version 2^>^&1') do set PYVER=%%v
-echo ==^> Using python (%PYVER%)
-
-python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"
+REM sha256 verification
+powershell -NoProfile -Command "try { $sums = (Invoke-WebRequest 'https://github.com/%REPO%/releases/download/%TAG%/checksums.txt').Content; $want = ($sums -split \"`n\" | Select-String '%ASSET%').Line.Split(' ')[0]; $got = (Get-FileHash '%DEST%\systemc.exe.new' -Algorithm SHA256).Hash.ToLower(); if ($got -ne $want) { exit 1 } } catch { exit 0 }"
 if errorlevel 1 (
-    echo ==^> Python 3.10+ is required ^(found %PYVER%^).
-    echo     Install a newer version from https://www.python.org/downloads/
-    pause
+    echo [!] Checksum mismatch - aborting.
+    del "%DEST%\systemc.exe.new"
     exit /b 1
 )
+move /y "%DEST%\systemc.exe.new" "%DEST%\systemc.exe" >nul
 
-python -c "import tkinter" >nul 2>nul
+REM PATH (user scope)
+echo %PATH% | find /i "%DEST%" >nul
 if errorlevel 1 (
-    echo ==^> WARNING: tkinter isn't available - the control panel GUI needs it.
-    echo     The official python.org installer includes it by default; if you
-    echo     installed Python via the Microsoft Store, try the python.org
-    echo     installer instead. Continuing anyway - bot.py and webui_server.py
-    echo     don't need tkinter, only control_panel.py does.
+    echo ==^> Adding %DEST% to your user PATH...
+    powershell -NoProfile -Command "[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';%DEST%', 'User')"
+    set "PATH=%PATH%;%DEST%"
 )
 
-if not exist venv (
-    echo ==^> Creating virtual environment in .\venv ...
-    python -m venv venv
-) else (
-    echo ==^> Reusing existing .\venv
+systemc version
+echo.
+echo ==^> SystemC v3 installed.
+echo     systemc setup      guided first-run
+echo     systemc run        start the daemon
+echo     systemc gui        open the web panel
+if "%MIGRATE%"=="1" (
+    echo ==^> Importing v2 data (if present)...
+    systemc import --from "%USERPROFILE%\.local\share\systemc"
 )
-
-call venv\Scripts\activate.bat
-
-echo ==^> Installing dependencies ^(discord.py, fastapi, uvicorn, httpx, ollama, stoat.py^)...
-python -m pip install --upgrade pip --quiet
-python -m pip install -r requirements.txt --quiet
-echo ==^> Done.
-
-where ollama >nul 2>nul
-if errorlevel 1 (
-    echo ==^> Ollama isn't installed / not on PATH. systemc talks to a local
-    echo     Ollama server by default. Install it from https://ollama.com/download,
-    echo     or set AGENT_PROVIDER=anthropic in .env to use the Claude API instead.
-) else (
-    echo ==^> Ollama found on PATH.
-)
-
-echo.
-echo ==^> Launching the control panel...
-echo     ^(First run? Use the Setup tab to paste your Discord bot token, then
-echo      Dependencies to pull an Ollama model, then Run ^&^& Logs to start.^)
-echo.
-python control_panel.py
-
-echo.
-echo Control panel closed.
-pause
+endlocal

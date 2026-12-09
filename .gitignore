@@ -1,0 +1,20 @@
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# v2 runtime state
+.profiles/
+.memory/
+.history/
+.approvals/
+workspace/
+venv/
+.backups/
+.update_state.json
+__pycache__/
+*.pyc
+
+# v3 build output
+v3/systemc
+v3/dist/
