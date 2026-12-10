@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -50,6 +51,17 @@ type Server struct {
 	up      atomic.Bool
 	token   string
 	listen  string
+
+	shutdownMu sync.Mutex
+	shutdown   context.CancelFunc
+}
+
+// SetShutdown wires the daemon's cancel function so the panel's Stop button
+// (and `systemc stop`) can shut the daemon down cleanly.
+func (s *Server) SetShutdown(cancel context.CancelFunc) {
+	s.shutdownMu.Lock()
+	defer s.shutdownMu.Unlock()
+	s.shutdown = cancel
 }
 
 // New builds the server.
@@ -99,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/integrations", s.handleIntegrations)
 	api.HandleFunc("PUT /api/integrations", s.handleIntegrationsPut)
 	api.HandleFunc("POST /api/chat", s.handleChat)
+	api.HandleFunc("POST /api/shutdown", s.handleShutdown)
 
 	mux.Handle("/api/", s.auth(api))
 	return mux

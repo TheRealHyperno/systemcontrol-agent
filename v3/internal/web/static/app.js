@@ -508,6 +508,15 @@ const refreshActions = {
   "refresh-tools": loadTools,
   "refresh-integrations": loadIntegrations,
 };
+document.querySelector('[data-action="stop-daemon"]').addEventListener("click", async () => {
+  if (!confirm("Shut the SystemC daemon down? Chat frontends and the web panel stop with it.")) return;
+  try {
+    await api("/api/shutdown", { method: "POST" });
+    chatSystem("Daemon stopping…");
+    setConn(false, "stopped");
+    if (state.es) state.es.close();
+  } catch (e) { flash(e.message); }
+});
 for (const [action, fn] of Object.entries(refreshActions)) {
   const btn = document.querySelector(`[data-action="${action}"]`);
   if (btn) btn.addEventListener("click", fn);

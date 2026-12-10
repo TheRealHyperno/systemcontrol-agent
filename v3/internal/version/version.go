@@ -7,7 +7,7 @@ import "runtime/debug"
 // Release values. These are the assigned variables for a release; the
 // embedded fallbacks keep a plain `go build` honest.
 var (
-	Version  = "3.0.1"
+	Version  = "3.0.2"
 	Codename = "Foundry"
 	Commit   = ""
 )

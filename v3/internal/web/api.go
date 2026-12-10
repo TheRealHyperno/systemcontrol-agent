@@ -396,3 +396,20 @@ func validWebSession(name string) bool {
 	}
 	return true
 }
+
+// handleShutdown stops the daemon cleanly (the panel's Stop button and
+// `systemc stop`). The response is sent first; the exit happens a moment
+// later so systemd's Restart=on-failure treats it as a clean stop.
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	s.shutdownMu.Lock()
+	cancel := s.shutdown
+	s.shutdownMu.Unlock()
+	if cancel == nil {
+		fail(w, 409, "shutdown is not wired up (daemon not fully started?)")
+		return
+	}
+	s.bus.Publish(bus.Event{Type: bus.Log, Data: map[string]any{
+		"line": "shutdown requested from the panel"}})
+	writeJSON(w, map[string]any{"ok": true, "note": "daemon stopping"})
+	time.AfterFunc(300*time.Millisecond, cancel)
+}

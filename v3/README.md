@@ -134,8 +134,9 @@ without modification.
 | Command | What it does |
 |---|---|
 | `systemc run` | run the daemon (Discord/Stoat frontends + web panel) |
+| `systemc gui` | open the control panel as a desktop app window (starts the daemon if needed) |
+| `systemc stop` | stop the running daemon cleanly (also: the panel's ⏹ Stop button) |
 | `systemc chat` | chat with the agent in the terminal |
-| `systemc gui` | open the web control panel in a browser |
 | `systemc tui` | terminal control panel |
 | `systemc setup` | guided first-run setup |
 | `systemc config path/show` | inspect the effective config |
@@ -146,6 +147,20 @@ without modification.
 | `systemc import --from <dir>` | migrate a v2 install |
 | `systemc service install/uninstall/status` | systemd user unit (start at login) |
 | `systemc doctor` | check config, provider reachability, frontends |
+
+## The desktop panel
+
+`systemc gui` is the local control panel: it starts the daemon if it isn't
+running, then opens the panel in a **chromeless app window** (Chromium-family
+`--app` mode — Edge on Windows by default, Chrome/Chromium/Brave/Vivaldi
+wherever they are; falls back to the default browser with `--tab` to force a
+tab). You land logged-in, on the Dashboard, which can stop the daemon again.
+
+Why not a native widget GUI? Every Go GUI toolkit with real native windows
+requires CGO, which would break cross-compiling the macOS releases. The app
+window gives you the same desktop feel — taskbar entry, own window, no
+browser tabs — while staying a single dependency-free binary on all five
+platforms.
 
 ## Development
 

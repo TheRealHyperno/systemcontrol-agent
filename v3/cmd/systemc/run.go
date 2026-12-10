@@ -10,9 +10,8 @@ import (
 )
 
 // runDaemon starts every enabled frontend plus the web panel and blocks
-// until the context is cancelled. One frontend crashing never takes the
-// others down: the daemon returns per-startup errors instead of aborting.
-func runDaemon(ctx context.Context, rt *appRuntime) error {
+// until the context is cancelled (signal, or the panel's Stop button).
+func runDaemon(ctx context.Context, cancel context.CancelFunc, rt *appRuntime) error {
 	fmt.Printf("%s on %s (%s)\n", rt.cfg.Identity.Name, rt.cfg.EffectiveModel(), rt.cfgSource())
 
 	// Approval prompters: chat surfaces register; the web panel resolves
@@ -41,6 +40,7 @@ func runDaemon(ctx context.Context, rt *appRuntime) error {
 	if rt.cfg.Web.Enabled {
 		server := web.New(rt.cfg, rt.bus, rt.agent, rt.sessions, rt.memory,
 			rt.registry, rt.apprs, rt.agent.Integrat, rt.provider, rt.rate)
+		server.SetShutdown(cancel)
 		go func() {
 			if err := server.Start(ctx); err != nil {
 				fmt.Println("⚠ web panel:", err)

@@ -134,16 +134,20 @@ func (rt *appRuntime) shutdown() {
 	_ = rt.sessions.Close()
 }
 
-// signalContext cancels on SIGINT/SIGTERM.
-func signalContext() context.Context {
+// signalContext cancels on SIGINT/SIGTERM (and programmatically via the
+// returned cancel — the panel's Stop button uses it).
+func signalContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		<-ch
-		cancel()
+		select {
+		case <-ch:
+			cancel()
+		case <-ctx.Done():
+		}
 	}()
-	return ctx
+	return ctx, cancel
 }
 
 func banner() {

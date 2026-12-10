@@ -38,7 +38,11 @@
   <main id="main">
     <!-- Dashboard -->
     <section class="view" id="view-dashboard">
-      <header><h1>Dashboard</h1><button data-action="refresh-status">Refresh</button></header>
+      <header>
+        <h1>Dashboard</h1>
+        <button data-action="refresh-status">Refresh</button>
+        <button class="danger" data-action="stop-daemon" title="Shut the daemon down cleanly (same as Ctrl+C; under systemd this is a clean stop)">⏹ Stop daemon</button>
+      </header>
       <div class="stat-grid" id="stat-grid"></div>
       <div class="card"><h2>Model</h2><div id="model-info" class="kv"></div></div>
       <div class="card"><h2>Local rate limit</h2><div id="rate-info" class="kv"></div></div>

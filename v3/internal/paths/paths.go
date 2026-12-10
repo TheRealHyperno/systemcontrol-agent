@@ -72,6 +72,10 @@ func MemoryDir(profile string) string { return filepath.Join(ProfileDir(profile)
 // Workspace is the agent's shell working directory for a profile.
 func Workspace(profile string) string { return filepath.Join(ProfileDir(profile), "workspace") }
 
+// DaemonLog is where `systemc gui` collects daemon output when it starts
+// the daemon detached.
+func DaemonLog() string { return filepath.Join(Home(), "daemon.log") }
+
 // IntegrationDirs lists the folders external tool packs are loaded from,
 // in priority order (earlier wins on name conflicts).
 func IntegrationDirs(profile string) []string {

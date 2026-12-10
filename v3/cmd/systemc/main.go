@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -39,7 +37,7 @@ func main() {
 		SilenceErrors: true,
 	}
 	root.AddCommand(
-		cmdRun(), cmdChat(), cmdSetup(), cmdTUI(), cmdGUI(),
+		cmdRun(), cmdChat(), cmdSetup(), cmdTUI(), cmdGUI(), cmdStop(),
 		cmdConfig(), cmdSessions(), cmdApprovals(), cmdModels(),
 		cmdUpdate(), cmdImport(), cmdService(), cmdDoctor(),
 		&cobra.Command{
@@ -81,7 +79,8 @@ func cmdRun() *cobra.Command {
 			for _, line := range startIntegrations(rt) {
 				fmt.Println(line)
 			}
-			return runDaemon(signalContext(), rt)
+			ctx, cancel := signalContext()
+			return runDaemon(ctx, cancel, rt)
 		},
 	}
 	addProfileFlag(cmd)
@@ -105,7 +104,8 @@ func cmdChat() *cobra.Command {
 			for _, line := range startIntegrations(rt) {
 				fmt.Println(line)
 			}
-			return runChat(signalContext(), rt)
+			ctx, _ := signalContext()
+			return runChat(ctx, rt)
 		},
 	}
 	addProfileFlag(cmd)
@@ -333,7 +333,7 @@ func splitCSV(s string) []string {
 	return out
 }
 
-// ── tui / gui ────────────────────────────────────────────────────────────────
+// ── tui ──────────────────────────────────────────────────────────────────────
 
 func cmdTUI() *cobra.Command {
 	cmd := &cobra.Command{
@@ -352,40 +352,7 @@ func cmdTUI() *cobra.Command {
 	return cmd
 }
 
-func cmdGUI() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "gui",
-		Short: "Open the web control panel in your browser",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := loadConfig(profileFlag(cmd))
-			if err != nil {
-				return err
-			}
-			url := "http://" + c.Web.Listen
-			fmt.Println("panel:", url)
-			if c.Web.Token != "" {
-				fmt.Println("token:", c.Web.Token, "(also in config.toml [web] token)")
-			}
-			var open *exec.Cmd
-			switch runtime.GOOS {
-			case "darwin":
-				open = exec.Command("open", url)
-			case "windows":
-				open = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-			default:
-				open = exec.Command("xdg-open", url)
-			}
-			if err := open.Start(); err != nil {
-				return nil // headless box; the URL is printed above
-			}
-			_ = open.Wait()
-			return nil
-		},
-	}
-	addProfileFlag(cmd)
-	return cmd
-}
+// cmdGUI lives in gui.go (app-window launcher + daemon auto-start).
 
 // ── config ───────────────────────────────────────────────────────────────────
 
