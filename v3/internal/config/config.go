@@ -162,6 +162,8 @@ type Subagents struct {
 type Discord struct {
 	Enabled           bool     `toml:"enabled" json:"enabled"`
 	Token             string   `toml:"token" json:"token"`
+	Mode              string   `toml:"mode" json:"mode"` // mention | wake_word | everything
+	WakeWord          string   `toml:"wake_word" json:"wake_word"`
 	AllowedChannelIDs []string `toml:"allowed_channel_ids" json:"allowed_channel_ids"` // empty = all channels the bot can see
 }
 
@@ -286,6 +288,8 @@ func Default() *Config {
 		Discord: Discord{
 			Enabled:           false,
 			Token:             "",
+			Mode:              "mention",
+			WakeWord:          "hey systemc",
 			AllowedChannelIDs: []string{},
 		},
 		Stoat: Stoat{
@@ -425,6 +429,11 @@ func (c *Config) Validate() []string {
 	if c.Discord.Enabled && c.Discord.Token == "" {
 		add("discord.enabled=true but token is empty")
 	}
+	switch discordModeNormalised(c.Discord.Mode) {
+	case "", "mention", "wake_word", "everything":
+	default:
+		add("discord.mode %q is not mention / wake_word / everything", c.Discord.Mode)
+	}
 	if c.Stoat.Enabled && c.Stoat.Token == "" {
 		add("stoat.enabled=true but token is empty")
 	}
@@ -472,6 +481,15 @@ func activeProvider(c *Config) string {
 	default:
 		return strings.ToLower(strings.TrimSpace(c.Providers.Provider))
 	}
+}
+
+// discordModeNormalised lower-cases a mode and turns dashes/spaces into
+// underscores, so "wake-word" and "Wake Word" are the same as wake_word.
+func discordModeNormalised(mode string) string {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	m = strings.ReplaceAll(m, "-", "_")
+	m = strings.ReplaceAll(m, " ", "_")
+	return m
 }
 
 // EffectiveModel is the model id the main agent uses.

@@ -84,15 +84,44 @@ func (f *Discord) onMessage(_ *discordgo.Session, m *discordgo.MessageCreate) {
 	if !f.allowed(m.ChannelID) {
 		return
 	}
+	botID := ""
+	if f.dg.State != nil && f.dg.State.User != nil {
+		botID = f.dg.State.User.ID
+	}
+
+	isDM := m.GuildID == ""
+
+	// Resolve the referenced message once (snapshot if present, else REST):
+	// it decides both the trigger (replying to the bot) and the context note.
+	var referenced *discordgo.Message
+	if m.MessageReference != nil && m.MessageReference.MessageID != "" {
+		referenced = m.ReferencedMessage
+		if referenced == nil {
+			if fetched, err := f.fetchMessage(m.MessageReference.ChannelID, m.MessageReference.MessageID); err == nil {
+				referenced = fetched
+			}
+		}
+	}
+	replyToBot := referenced != nil && referenced.Author != nil && referenced.Author.ID == botID
+
+	mode := parseMode(f.cfg.Mode)
 	content := m.Content
-	// In guilds the bot responds when mentioned or DM'd; strip the mention.
-	if !strings.HasPrefix(m.ChannelID, "DM:") && !strings.Contains(content, "<@"+f.dg.State.User.ID+">") {
-		// mention_only is not configurable in v3: a guild bot that hears every
-		// message would reply to everything. Require a mention in guilds.
+	if !isDM && !shouldRespond(mode, content, f.cfg.WakeWord, botID, replyToBot) {
 		return
 	}
-	content = strings.ReplaceAll(content, "<@"+f.dg.State.User.ID+">", "")
-	content = strings.TrimSpace(content)
+	content = cleanTriggerText(content, f.cfg.WakeWord, botID)
+
+	// Deliver what was being replied to: replying to the bot's message (or
+	// quoting anyone else's while mentioning the bot) carries that message
+	// into the prompt.
+	if m.MessageReference != nil {
+		if note := replyContext(referenced, m.MessageReference, botID, nil); note != "" {
+			content = strings.TrimSpace(content + "\n" + note)
+		}
+	}
+	if content == "" && len(m.Attachments) == 0 {
+		return
+	}
 
 	incoming := platform.Incoming{
 		ID:       m.ID,
@@ -122,6 +151,11 @@ func (f *Discord) onMessage(_ *discordgo.Session, m *discordgo.MessageCreate) {
 
 	go f.typingLoop(m.ChannelID)
 	f.router.Handle(context.Background(), ch, incoming)
+}
+
+// fetchMessage retrieves one message for reply-context resolution.
+func (f *Discord) fetchMessage(channelID, messageID string) (*discordgo.Message, error) {
+	return f.dg.ChannelMessage(channelID, messageID)
 }
 
 // typingLoop keeps the typing indicator alive while a turn runs.

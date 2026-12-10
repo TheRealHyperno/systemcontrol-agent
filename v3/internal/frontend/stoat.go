@@ -157,11 +157,12 @@ func (f *Stoat) connectEvents(ctx context.Context) error {
 
 	for {
 		var ev struct {
-			Type    string `json:"type"`
-			ID      string `json:"id"`
-			Channel string `json:"channel"`
-			Author  string `json:"author"`
-			Content string `json:"content"`
+			Type    string   `json:"type"`
+			ID      string   `json:"id"`
+			Channel string   `json:"channel"`
+			Author  string   `json:"author"`
+			Content string   `json:"content"`
+			Replies []string `json:"replies"`
 		}
 		if err := ws.ReadJSON(&ev); err != nil {
 			return err
@@ -183,7 +184,7 @@ func (f *Stoat) connectEvents(ctx context.Context) error {
 		if f.maybeResolveApproval(ev.Channel, ev.Author, ev.Content) {
 			continue
 		}
-		f.dispatch(ctx, ev.Channel, ev.ID, ev.Author, ev.Content)
+		f.dispatch(ctx, ev.Channel, ev.ID, ev.Author, ev.Content, ev.Replies)
 	}
 }
 
@@ -200,15 +201,76 @@ func (f *Stoat) allowed(channelID string) bool {
 	return false
 }
 
-// dispatch resolves author names, saves attachments (none over plain WS
-// content), and hands the message to the router.
-func (f *Stoat) dispatch(ctx context.Context, channelID, messageID, authorID, content string) {
+// dispatch resolves author names, attaches reply context, and hands the
+// message to the router.
+func (f *Stoat) dispatch(ctx context.Context, channelID, messageID, authorID, content string, replies []string) {
 	incoming := platform.Incoming{
 		ID: messageID, AuthorID: authorID, Content: content, At: time.Now(),
 	}
 	incoming.Author = f.userName(ctx, authorID)
+
+	// Reply context: fetch the referenced messages and quote them, the way
+	// the Discord frontend does. Best-effort — a failed fetch just means no
+	// note.
+	if len(replies) > 0 {
+		if note := f.stoatReplyContext(ctx, channelID, replies, authorID); note != "" {
+			incoming.Content = strings.TrimSpace(incoming.Content + "\n" + note)
+		}
+	}
 	f.router.Handle(ctx, f.channel(channelID), incoming)
 }
+
+// stoatReplyContext resolves replied-to message ids into a quoted note.
+func (f *Stoat) stoatReplyContext(ctx context.Context, channelID string, replies []string, selfAuthorID string) string {
+	raw, err := f.api(ctx, http.MethodGet,
+		fmt.Sprintf("/channels/%s/messages?limit=%d", channelID, replyHistoryLimit), nil)
+	if err != nil {
+		return ""
+	}
+	var msgs []struct {
+		ID      string `json:"_id"`
+		Author  string `json:"author"`
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &msgs); err != nil {
+		return ""
+	}
+	byID := map[string]struct {
+		author  string
+		content string
+	}{}
+	for _, m := range msgs {
+		byID[m.ID] = struct {
+			author  string
+			content string
+		}{m.Author, m.Content}
+	}
+	f.selfMu.RLock()
+	self := f.selfID
+	f.selfMu.RUnlock()
+
+	parts := []string{}
+	for _, id := range replies {
+		m, ok := byID[id]
+		if !ok {
+			continue
+		}
+		quoted := strings.TrimSpace(m.content)
+		if len(quoted) > 400 {
+			quoted = quoted[:399] + "…"
+		}
+		quoted = strings.ReplaceAll(quoted, "\"", "'")
+		if m.author == self {
+			parts = append(parts, fmt.Sprintf("[replying to your earlier message: \"%s\"]", quoted))
+			continue
+		}
+		name := f.userName(ctx, m.author)
+		parts = append(parts, fmt.Sprintf("[replying to %s's message: \"%s\"]", name, quoted))
+	}
+	return strings.Join(parts, "\n")
+}
+
+const replyHistoryLimit = 50
 
 // userName resolves (and caches) a user id to a display name.
 func (f *Stoat) userName(ctx context.Context, id string) string {

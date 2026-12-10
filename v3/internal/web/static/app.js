@@ -429,7 +429,7 @@ const CONFIG_SECTIONS = [
   ["approvals", "Approvals", ["mode", "timeout_seconds"]],
   ["tools", "Tools", ["shell", "shell_elevated", "python", "web_search", "shell_timeout_seconds", "output_cap_chars"]],
   ["subagents", "Subagents", ["enabled", "model", "max_turns", "max_parallel", "timeout_seconds"]],
-  ["discord", "Discord", ["enabled", "token", "allowed_channel_ids"]],
+  ["discord", "Discord", ["enabled", "token", "mode", "wake_word", "allowed_channel_ids"]],
   ["stoat", "Stoat", ["enabled", "token", "api_base", "events_url", "allowed_channel_ids"]],
   ["web", "Web panel", ["enabled", "listen", "token"]],
   ["updater", "Updater", ["repo", "include_prerelease"]],
