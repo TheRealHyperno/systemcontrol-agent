@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    working-directory: v3
+
 jobs:
   linux-windows:
     runs-on: ubuntu-latest
@@ -27,28 +31,24 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libxkbcommon-x11-dev libxcursor-dev libxfixes-dev \
             libx11-dev libegl1-mesa-dev libwayland-dev libxrandr-dev libxi-dev pkg-config
-      - name: Build core
+      - name: Build core + panel
         env:
           COMMIT: ${{ github.sha }}
         run: |
+          mkdir -p dist
           NAME=systemc-${{ matrix.os }}-${{ matrix.arch }}
-          [ "${{ matrix.os }}" = windows ] && NAME=$NAME.exe
+          PANEL=systemc-panel-${{ matrix.os }}-${{ matrix.arch }}
+          if [ "${{ matrix.os }}" = windows ]; then NAME=$NAME.exe; PANEL=$PANEL.exe; fi
           CGO_ENABLED=0 GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
             go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
             -o "dist/$NAME" ./cmd/systemc
-      - name: Build panel
-        env:
-          COMMIT: ${{ github.sha }}
-        run: |
-          NAME=systemc-panel-${{ matrix.os }}-${{ matrix.arch }}
-          [ "${{ matrix.os }}" = windows ] && NAME=$NAME.exe
           GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
             go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
-            -o "dist/$NAME" ./cmd/systemc-panel
+            -o "dist/$PANEL" ./cmd/systemc-panel
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/
+          path: v3/dist/
 
   darwin:
     runs-on: macos-latest
@@ -64,7 +64,7 @@ jobs:
         env:
           COMMIT: ${{ github.sha }}
         run: |
-          mkdir dist
+          mkdir -p dist
           CGO_ENABLED=1 GOARCH=${{ matrix.arch }} \
             go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
             -o dist/systemc-darwin-${{ matrix.arch }} ./cmd/systemc
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dist-darwin-${{ matrix.arch }}
-          path: dist/
+          path: v3/dist/
 
   publish:
     needs: [linux-windows, darwin]
@@ -89,8 +89,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          chmod +x dist/systemc-* dist/systemc-panel-* 2>/dev/null || true
+          chmod +x dist/systemc-* 2>/dev/null || true
           cd dist && sha256sum systemc-* > checksums.txt
+          cd ..
           NOTES="$(git tag -l --format='%(contents)' "${{ github.ref_name }}")"
           gh release create "${{ github.ref_name }}" dist/* \
             --title "SystemC — ${GITHUB_REF_NAME#v} (Foundry)" \
