@@ -17,16 +17,16 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: linux, arch: amd64 }
-          - { os: linux, arch: arm64 }
-          - { os: windows, arch: amd64 }
+          - { os: linux, arch: amd64, panel: true }
+          - { os: linux, arch: arm64, panel: false } # panel needs an arm64 GL cross toolchain; core still ships
+          - { os: windows, arch: amd64, panel: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-      - name: Install panel build deps (linux)
-        if: matrix.os == 'linux'
+      - name: Install panel build deps (linux amd64)
+        if: matrix.os == 'linux' && matrix.panel
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libxkbcommon-x11-dev libxcursor-dev libxfixes-dev \
@@ -37,14 +37,16 @@ jobs:
         run: |
           mkdir -p dist
           NAME=systemc-${{ matrix.os }}-${{ matrix.arch }}
-          PANEL=systemc-panel-${{ matrix.os }}-${{ matrix.arch }}
-          if [ "${{ matrix.os }}" = windows ]; then NAME=$NAME.exe; PANEL=$PANEL.exe; fi
           CGO_ENABLED=0 GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
             go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
             -o "dist/$NAME" ./cmd/systemc
-          GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
-            go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
-            -o "dist/$PANEL" ./cmd/systemc-panel
+          if [ "${{ matrix.panel }}" = "true" ]; then
+            PANEL=systemc-panel-${{ matrix.os }}-${{ matrix.arch }}
+            if [ "${{ matrix.os }}" = windows ]; then PANEL=$PANEL.exe; fi
+            GOOS=${{ matrix.os }} GOARCH=${{ matrix.arch }} \
+              go build -ldflags "-X github.com/TheRealHyperno/systemc/internal/version.Commit=${COMMIT:0:8}" \
+              -o "dist/$PANEL" ./cmd/systemc-panel
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.os }}-${{ matrix.arch }}
