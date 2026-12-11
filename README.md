@@ -26,11 +26,14 @@ or `--local` to install a binary you already built. Coming from v2? Add
 
 | Command | What it does |
 |---|---|
+| `systemc` | open the native desktop control panel (Gio app) |
 | `systemc setup` | guided first-run (provider, tokens, rate limit) |
 | `systemc run` | start the daemon (Discord/Stoat frontends + web panel) |
-| `systemc gui` | open the web control panel in a browser |
+| `systemc panel` | the native desktop panel, explicitly |
+| `systemc gui` | web panel in an app window (fallback; full config editor) |
 | `systemc tui` | terminal control panel |
 | `systemc chat` | chat with the agent in the terminal |
+| `systemc stop` | stop the running daemon |
 | `systemc update` | self-update (sha256-verified, atomic, rollback kept) |
 | `systemc doctor` | check the installation |
 
@@ -80,6 +83,6 @@ docs live in [`docs/`](docs/):
 
 ## Current Release
 
-**v3.0.0 "Foundry"** — [Rebuilt from the bottom up](https://github.com/TheRealHyperno/systemcontrol-agent/releases)
+**v3.1.0 "Foundry"** — [Native desktop panel + documented integrations](https://github.com/TheRealHyperno/systemcontrol-agent/releases)
 
 Releases: https://github.com/TheRealHyperno/systemcontrol-agent/releases

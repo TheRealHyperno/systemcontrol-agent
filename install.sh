@@ -138,6 +138,30 @@ info "Installing $TARGET ..."
 install_bin "$SRC_BIN"
 "$TARGET" version || { error "the installed binary did not run — please report this"; exit 1; }
 
+# ── 2b. The native panel app (best-effort) ───────────────────────────────────
+PANEL_ASSET="systemc-panel-${GOOS}-${GOARCH}"
+[ "$GOOS" = "windows" ] && PANEL_ASSET="$PANEL_ASSET.exe"
+PANEL_TARGET="$BIN_DIR/systemc-panel"
+[ "$GOOS" = "windows" ] && PANEL_TARGET="$PANEL_TARGET.exe"
+install_to() {   # install_to <src> <dest>
+    if [ ! -w "$BIN_DIR" ]; then
+        sudo install -m 755 "$1" "$2"
+    else
+        install -m 755 "$1" "$2"
+    fi
+}
+if [ "$FROM_LOCAL" -eq 1 ]; then
+    PANEL_SRC="$(dirname "$SRC_BIN")/systemc-panel-${GOOS}-${GOARCH}"
+    [ -f "$PANEL_SRC" ] || PANEL_SRC="$(dirname "$SRC_BIN")/systemc-panel"
+    if [ -f "$PANEL_SRC" ]; then
+        install_to "$PANEL_SRC" "$PANEL_TARGET" && info "native panel app installed (systemc panel)"
+    fi
+elif fetch "https://github.com/${REPO_SLUG}/releases/download/${TAG}/${PANEL_ASSET}" "$TMP/$PANEL_ASSET" 2>/dev/null; then
+    install_to "$TMP/$PANEL_ASSET" "$PANEL_TARGET" && info "native panel app installed (systemc panel)"
+else
+    warn "no native panel asset for this platform — the web panel still works (systemc gui)"
+fi
+
 case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
     *) warn "$BIN_DIR isn't on your PATH yet. Add it with:

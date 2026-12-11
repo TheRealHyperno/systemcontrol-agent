@@ -35,9 +35,15 @@ func main() {
 			"subagents, talking over Discord, Stoat, a web panel, a TUI and the terminal.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return runPanelDefault(cmd)
+			}
+			return cmd.Help()
+		},
 	}
 	root.AddCommand(
-		cmdRun(), cmdChat(), cmdSetup(), cmdTUI(), cmdGUI(), cmdStop(),
+		cmdRun(), cmdChat(), cmdSetup(), cmdTUI(), cmdPanel(), cmdGUI(), cmdStop(),
 		cmdConfig(), cmdSessions(), cmdApprovals(), cmdModels(),
 		cmdUpdate(), cmdImport(), cmdService(), cmdDoctor(),
 		&cobra.Command{
