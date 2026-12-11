@@ -18,3 +18,6 @@ __pycache__/
 # v3 build output
 v3/systemc
 v3/dist/
+v3/systemc
+v3/systemc-panel
+v3/dist/
